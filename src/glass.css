@@ -1,0 +1,226 @@
+/*
+ * Liquid glass.
+ *
+ * Glass only reads as glass when there is colour moving behind it, so each
+ * theme gets a soft ambient backdrop, and surfaces become translucent panes
+ * with a bright top-left rim (the "specular" edge) and a blurred, saturated
+ * view of whatever is underneath.
+ *
+ * Three strengths:
+ *   .glass        cards and chips        blur + rim
+ *   .glass-thick  sheets, dialogs, nav   heavier blur, more opaque
+ *   .glass-lite   long lists of rows     rim only, no blur (cheap to scroll)
+ */
+
+[data-theme='night'] {
+  --ambient:
+    radial-gradient(70% 42% at 88% -4%, rgba(99, 112, 255, 0.42) 0%, transparent 70%),
+    radial-gradient(55% 34% at -6% 42%, rgba(245, 200, 66, 0.16) 0%, transparent 70%),
+    radial-gradient(70% 40% at 105% 96%, rgba(139, 92, 246, 0.3) 0%, transparent 70%),
+    linear-gradient(170deg, #0d1b3e 0%, #0b1530 55%, #070f28 100%);
+  --glass-bg: rgba(40, 56, 128, 0.34);
+  --glass-bg-thick: rgba(20, 31, 78, 0.62);
+  --glass-bg-lite: rgba(40, 56, 128, 0.42);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-rim: rgba(255, 255, 255, 0.34);
+  --glass-rim-soft: rgba(255, 255, 255, 0.1);
+  --glass-drop: 0 10px 30px rgba(2, 6, 23, 0.35);
+}
+
+[data-theme='light'] {
+  --ambient:
+    radial-gradient(70% 40% at 92% -6%, rgba(255, 170, 90, 0.5) 0%, transparent 70%),
+    radial-gradient(60% 36% at -10% 38%, rgba(255, 214, 120, 0.42) 0%, transparent 70%),
+    radial-gradient(70% 42% at 108% 98%, rgba(255, 150, 170, 0.3) 0%, transparent 70%),
+    linear-gradient(170deg, #fbf6ec 0%, #f7f1e6 55%, #f3ecdf 100%);
+  --glass-bg: rgba(255, 255, 255, 0.5);
+  --glass-bg-thick: rgba(255, 252, 246, 0.74);
+  --glass-bg-lite: rgba(255, 255, 255, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-rim: rgba(255, 255, 255, 0.95);
+  --glass-rim-soft: rgba(255, 255, 255, 0.5);
+  --glass-drop: 0 10px 30px rgba(120, 80, 20, 0.1);
+}
+
+[data-theme='dark'] {
+  --ambient:
+    radial-gradient(70% 42% at 90% -6%, rgba(245, 200, 66, 0.2) 0%, transparent 70%),
+    radial-gradient(60% 36% at -8% 40%, rgba(56, 120, 255, 0.24) 0%, transparent 70%),
+    radial-gradient(70% 42% at 106% 98%, rgba(168, 85, 247, 0.22) 0%, transparent 70%),
+    linear-gradient(170deg, #111a30 0%, #0f172a 55%, #0a1020 100%);
+  --glass-bg: rgba(51, 65, 95, 0.36);
+  --glass-bg-thick: rgba(22, 31, 50, 0.66);
+  --glass-bg-lite: rgba(51, 65, 95, 0.46);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-rim: rgba(255, 255, 255, 0.28);
+  --glass-rim-soft: rgba(255, 255, 255, 0.08);
+  --glass-drop: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+.ambient,
+.night-sky {
+  background: var(--ambient);
+}
+
+/* ── Panes ── */
+
+.glass,
+.glass-thick,
+.glass-lite {
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 1.5px 1.5px 0 -0.5px var(--glass-rim),
+    inset 0 0 4px 0 var(--glass-rim-soft),
+    var(--glass-drop);
+}
+
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+}
+
+.glass-thick {
+  background: var(--glass-bg-thick);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+}
+
+.glass-lite {
+  background: var(--glass-bg-lite);
+  box-shadow:
+    inset 1.5px 1.5px 0 -0.5px var(--glass-rim),
+    inset 0 0 4px 0 var(--glass-rim-soft);
+}
+
+/* ── Glossy accent (primary buttons, the one-thing card) ── */
+
+.gloss {
+  position: relative;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.08) 46%, rgba(0, 0, 0, 0.06) 100%);
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 5px 0 rgba(0, 0, 0, 0.14),
+    0 8px 22px -6px var(--accent);
+}
+
+/* ── Lens (the mic button): a thick bead of glass with glints in two corners ── */
+
+.lens {
+  position: relative;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  -webkit-backdrop-filter: blur(6px) saturate(170%);
+  backdrop-filter: blur(6px) saturate(170%);
+  box-shadow:
+    inset 2px -2px 1px -1px var(--glass-rim),
+    inset -2px 2px 1px -1px var(--glass-rim),
+    inset 7px -7px 2px -7px var(--glass-rim-soft),
+    inset -7px 7px 2px -7px var(--glass-rim-soft),
+    inset 0 0 14px rgba(0, 0, 0, 0.22),
+    0 10px 28px rgba(0, 0, 0, 0.3);
+}
+.lens::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(45deg, rgba(255, 255, 255, 0.34) 0%, transparent 22%, transparent 78%, rgba(255, 255, 255, 0.34) 100%);
+  filter: blur(5px);
+}
+
+/* ── Switch ── */
+
+.glass-switch {
+  position: relative;
+  width: 52px;
+  height: 31px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--glass-bg-lite);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.28),
+    inset 0 -1px 0 var(--glass-rim-soft);
+  transition: background-color 0.25s ease;
+}
+.glass-switch[aria-checked='true'] {
+  background: var(--accent);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 60%);
+}
+.glass-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 25px;
+  height: 25px;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #ffffff 0%, #f1f1f4 55%, #dcdce4 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 3px rgba(0, 0, 0, 0.1),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.28s cubic-bezier(0.3, 1.4, 0.5, 1),
+    width 0.2s ease;
+}
+.glass-switch[aria-checked='true'] > span {
+  transform: translateX(21px);
+}
+/* The knob stretches like a droplet while pressed. */
+.glass-switch:active > span {
+  width: 31px;
+}
+.glass-switch[aria-checked='true']:active > span {
+  transform: translateX(15px);
+}
+
+/* ── Layout helpers ── */
+
+/* Screens scroll underneath the floating nav bar. */
+.nav-pad {
+  padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* ── Drag to reorder ── */
+
+.reorder-item {
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.reorder-item.is-shifting {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reorder-item.is-dragging {
+  position: relative;
+  z-index: 20;
+  transition: none;
+}
+.reorder-item.is-dragging > * {
+  transform: scale(1.035);
+  box-shadow:
+    inset 1.5px 1.5px 0 -0.5px var(--glass-rim),
+    0 18px 40px rgba(0, 0, 0, 0.35);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.reorder-item.is-settling {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reorder-handle {
+  touch-action: none;
+  cursor: grab;
+}
+
+/* People who ask the system for less transparency get solid surfaces. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-thick,
+  .lens {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface);
+  }
+}

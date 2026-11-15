@@ -1,0 +1,291 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { actions, toast, type AppState, type Settings } from '../lib/store'
+import { getAIMode, getUserKey, setUserKey } from '../config/aiConfig'
+import { testConnection } from '../services/groqService'
+import { isNative, notificationsAllowed, requestNotifications } from '../lib/native'
+import { formatTime } from '../lib/dates'
+import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
+
+export const APP_VERSION = '1.0.0'
+
+function Row({ icon, label, sub, children }: { icon: string; label: string; sub?: string; children?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 py-3.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-accent">
+        <Icon name={icon} size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px] font-medium leading-snug text-ink">{label}</p>
+        {sub && <p className="mt-0.5 text-[12px] leading-snug text-dim">{sub}</p>}
+      </div>
+      {children && <div className="shrink-0">{children}</div>}
+    </div>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mb-5">
+      <h2 className="mb-1.5 pl-1 font-display text-[11px] font-bold uppercase tracking-[0.1em] text-accent">{title}</h2>
+      <div className="divide-y divide-line rounded-3xl glass-lite px-4">{children}</div>
+    </section>
+  )
+}
+
+function TimeInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return <input type="time" aria-label={label} value={value} onChange={(e) => e.target.value && onChange(e.target.value)} className="rounded-xl border border-line bg-surface-alt px-2.5 py-1.5 text-[14px] text-ink outline-none focus:border-accent" />
+}
+
+export function PrivacyText() {
+  return (
+    <div className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-dim">
+      <p>
+        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s local storage. NightNote has no accounts and no analytics, and we never see your data.
+      </p>
+      <p>
+        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump (and your task list for Smart Trim and the weekly coach) is sent to Groq, Inc. to be turned into a plan. It is sent only when you press the button, and is not stored by NightNote. If AI is off or unreachable, planning happens entirely on your device.
+      </p>
+      <p>
+        <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. NightNote does not record or keep audio.
+      </p>
+      <p>
+        <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
+      </p>
+      <p>
+        <b className="text-ink">Your control.</b> Export a copy or delete everything at any time from Settings › Your data. Uninstalling the app removes all data.
+      </p>
+    </div>
+  )
+}
+
+export default function SettingsScreen({ state }: { state: AppState }) {
+  const s = state.settings
+  const set = (patch: Partial<Settings>) => actions.updateSettings(patch)
+
+  const [sheet, setSheet] = useState<null | 'ai' | 'privacy' | 'import' | 'reset' | 'delete'>(null)
+  const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [keyInput, setKeyInput] = useState(getUserKey)
+  const [importText, setImportText] = useState('')
+  const [notifOk, setNotifOk] = useState<boolean | null>(null)
+
+  const runTest = async () => {
+    setTesting(true)
+    setAiStatus(await testConnection())
+    setTesting(false)
+  }
+
+  useEffect(() => {
+    runTest()
+    notificationsAllowed().then(setNotifOk)
+  }, [])
+
+  /** Turning a reminder on asks Android for permission the first time. */
+  const setReminder = async (patch: Partial<Settings>, turningOn: boolean) => {
+    set(patch)
+    if (turningOn && isNative && !(await notificationsAllowed())) {
+      const ok = await requestNotifications()
+      setNotifOk(ok)
+      if (!ok) toast('Notifications are blocked. Enable them in Android settings to get reminders.', 'warning')
+    }
+  }
+
+  const exportData = async () => {
+    const json = actions.exportData()
+    if (!isNative) {
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `nightnote-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    }
+    try {
+      await navigator.clipboard.writeText(json)
+      toast(isNative ? 'Backup copied — paste it somewhere safe' : 'Backup downloaded and copied', 'success')
+    } catch {
+      if (isNative) toast('Couldn’t copy the backup', 'error')
+    }
+  }
+
+  const doImport = () => {
+    if (actions.importData(importText)) {
+      toast('Backup restored', 'success')
+      setImportText('')
+      setSheet(null)
+    } else toast('That doesn’t look like a NightNote backup', 'error')
+  }
+
+  const mode = getAIMode()
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="scroll-area anim-screen nav-pad min-h-0 flex-1 px-6 pb-10 pt-7">
+        <Header icon="gear" />
+        <h1 className="font-display text-[28px] font-extrabold tracking-tight text-ink">Settings</h1>
+        <p className="mb-6 text-[13px] text-dim">Tune NightNote to your rhythm</p>
+
+        <Group title="Your rhythm">
+          <Row icon="moon" label="Brain dump opens" sub="Start of your evening window">
+            <TimeInput label="Brain dump opens at" value={s.captureOpensAt} onChange={(v) => set({ captureOpensAt: v })} />
+          </Row>
+          <Row icon="lock" label="Daytime lock" sub={s.daytimeLock ? `No brain dumps before ${formatTime(s.captureOpensAt)} — you can still add tasks by hand` : 'Off: brain dumps work any time and go straight into today’s list'}>
+            <Toggle label="Daytime lock" value={s.daytimeLock} onChange={(v) => set({ daytimeLock: v })} />
+          </Row>
+          <Row icon="mic" label="Capture with">
+            <div className="w-32">
+              <Segmented options={[{ value: 'Voice', label: 'Voice' }, { value: 'Text', label: 'Text' }]} value={s.inputMode} onChange={(v) => set({ inputMode: v })} />
+            </div>
+          </Row>
+        </Group>
+
+        <Group title="Reminders">
+          <Row icon="bell" label="Night reminder">
+            <div className="flex items-center gap-2">
+              {s.reminderOn && <TimeInput label="Night reminder time" value={s.reminderTime} onChange={(v) => set({ reminderTime: v })} />}
+              <Toggle label="Night reminder" value={s.reminderOn} onChange={(v) => setReminder({ reminderOn: v }, v)} />
+            </div>
+          </Row>
+          <Row icon="sun" label="Morning mission">
+            <div className="flex items-center gap-2">
+              {s.morningOn && <TimeInput label="Morning mission time" value={s.morningTime} onChange={(v) => set({ morningTime: v })} />}
+              <Toggle label="Morning mission" value={s.morningOn} onChange={(v) => setReminder({ morningOn: v }, v)} />
+            </div>
+          </Row>
+          <Row icon="clock" label="Midday nudge" sub="1:30 PM, only if tasks are still open">
+            <Toggle label="Midday nudge" value={s.middayNudge} onChange={(v) => setReminder({ middayNudge: v }, v)} />
+          </Row>
+          {!isNative && <p className="py-3 text-[12px] leading-relaxed text-dim">Reminders are delivered by the Android app. They aren’t available in the browser preview.</p>}
+          {isNative && notifOk === false && (
+            <div className="flex items-center justify-between gap-3 py-3">
+              <p className="text-[12px] leading-snug text-bad">Notifications are off for NightNote, so reminders can’t be shown.</p>
+              <Btn size="sm" onClick={async () => setNotifOk(await requestNotifications())}>
+                Allow
+              </Btn>
+            </div>
+          )}
+        </Group>
+
+        <Group title="Appearance">
+          <Row icon="palette" label="Day theme">
+            <div className="w-44">
+              <Segmented options={[{ value: 'system', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} value={s.theme} onChange={(v) => set({ theme: v })} />
+            </div>
+          </Row>
+        </Group>
+
+        <Group title="Intelligence">
+          <Row icon="bolt" label="AI planner" sub={testing ? 'Checking…' : aiStatus?.message}>
+            <div className="flex items-center gap-2">
+              <span className={`h-2.5 w-2.5 rounded-full ${testing ? 'bg-dim' : aiStatus?.ok ? 'bg-good' : mode === 'local' ? 'bg-p-medium' : 'bg-bad'}`} />
+              {mode !== 'proxy' && (
+                <Btn size="sm" variant="ghost" onClick={() => setSheet('ai')}>
+                  {getUserKey() ? 'Change key' : 'Add key'}
+                </Btn>
+              )}
+            </div>
+          </Row>
+        </Group>
+
+        <Group title="Your data">
+          <button className="block w-full text-left" onClick={exportData}>
+            <Row icon="download" label="Export backup" sub="Everything, as a file you own" />
+          </button>
+          <button className="block w-full text-left" onClick={() => setSheet('import')}>
+            <Row icon="upload" label="Restore from backup" />
+          </button>
+          <button className="block w-full text-left" onClick={() => setSheet('reset')}>
+            <Row icon="refresh" label="Reset progress" sub="Clears history, streak and badges" />
+          </button>
+          <button className="block w-full text-left" onClick={() => setSheet('delete')}>
+            <Row icon="trash" label="Delete all data" sub="Wipes everything from this device" />
+          </button>
+        </Group>
+
+        <Group title="About">
+          <button className="block w-full text-left" onClick={() => setSheet('privacy')}>
+            <Row icon="shield" label="Privacy" sub="What stays on your phone, and what doesn’t" />
+          </button>
+        </Group>
+
+        <p className="mt-6 text-center text-[12px] text-dim">NightNote v{APP_VERSION}</p>
+      </div>
+
+      {sheet === 'ai' && (
+        <Sheet onClose={() => setSheet(null)} title="AI planner key">
+          <p className="mb-4 text-[13.5px] leading-relaxed text-dim">NightNote plans with Groq’s AI. Paste your own free API key from console.groq.com. It’s stored only on this device. Without a key, NightNote plans on your device instead.</p>
+          <input type="password" autoComplete="off" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="gsk_…" aria-label="Groq API key" className="mb-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3.5 text-[15px] text-ink outline-none focus:border-accent" />
+          <Btn
+            full
+            size="lg"
+            onClick={async () => {
+              setUserKey(keyInput)
+              setSheet(null)
+              await runTest()
+            }}
+          >
+            {keyInput.trim() ? 'Save key' : 'Remove key'}
+          </Btn>
+        </Sheet>
+      )}
+
+      {sheet === 'privacy' && (
+        <Sheet onClose={() => setSheet(null)} title="Privacy">
+          <PrivacyText />
+        </Sheet>
+      )}
+
+      {sheet === 'import' && (
+        <Sheet onClose={() => setSheet(null)} title="Restore from backup">
+          <p className="mb-3 text-[13.5px] leading-relaxed text-dim">Choose a backup file or paste its contents. This replaces everything currently in the app.</p>
+          <input type="file" accept="application/json,.json,text/plain" aria-label="Backup file" onChange={async (e) => setImportText((await e.target.files?.[0]?.text()) ?? '')} className="mb-3 block w-full text-[13px] text-dim file:mr-3 file:rounded-xl file:border-0 file:bg-surface-alt file:px-3.5 file:py-2 file:font-semibold file:text-ink" />
+          <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={4} placeholder="…or paste backup text here" aria-label="Backup text" className="mb-4 w-full resize-none rounded-2xl border border-line bg-surface-alt p-3.5 text-[13px] text-ink outline-none focus:border-accent" />
+          <Btn full size="lg" disabled={!importText.trim()} onClick={doImport}>
+            Restore
+          </Btn>
+        </Sheet>
+      )}
+
+      {sheet === 'reset' && (
+        <Sheet onClose={() => setSheet(null)} title="Reset progress?">
+          <p className="mb-5 text-[14px] leading-relaxed text-dim">This clears every task, your history, streak and badges. Your settings stay. It can’t be undone.</p>
+          <Btn
+            full
+            size="lg"
+            variant="danger"
+            onClick={() => {
+              actions.resetProgress()
+              setSheet(null)
+              toast('Progress reset')
+            }}
+          >
+            Reset progress
+          </Btn>
+          <Btn full variant="outline" className="mt-2" onClick={() => setSheet(null)}>
+            Cancel
+          </Btn>
+        </Sheet>
+      )}
+
+      {sheet === 'delete' && (
+        <Sheet onClose={() => setSheet(null)} title="Delete all data?">
+          <p className="mb-5 text-[14px] leading-relaxed text-dim">Everything is erased from this device — notes, tasks, progress, settings and your AI key. It can’t be undone.</p>
+          <Btn
+            full
+            size="lg"
+            variant="danger"
+            onClick={() => {
+              actions.deleteEverything()
+              setSheet(null)
+            }}
+          >
+            Delete everything
+          </Btn>
+          <Btn full variant="outline" className="mt-2" onClick={() => setSheet(null)}>
+            Cancel
+          </Btn>
+        </Sheet>
+      )}
+    </div>
+  )
+}

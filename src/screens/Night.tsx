@@ -1,0 +1,431 @@
+import { useEffect, useRef, useState } from 'react'
+import { actions, toast, type AppState, type DayRecord } from '../lib/store'
+import { DAY_START_HOUR, addDays, formatMinutes, formatTime, isCaptureOpen, logicalKey, minutesUntil, weekdayShort } from '../lib/dates'
+import { generateMission, type Mission } from '../services/groqService'
+import { buildPlanContext } from '../services/planContext'
+import { VoiceSession } from '../services/voiceService'
+import { haptic } from '../lib/native'
+import { Btn, Dialog, Header, Icon, PRIORITY_META, StreakChip } from '../components/ui'
+import { sealTime } from '../components/Overlays'
+
+const PROMPTS = [
+  'What’s still on your mind?',
+  'What would make tomorrow a win?',
+  'What have you been putting off?',
+  'What can’t wait another day?',
+  'Who do you need to get back to?',
+  'What’s been nagging at you today?',
+  'What would you regret not doing tomorrow?',
+]
+
+/** Where a brain dump made right now lands. */
+export function captureTarget(state: AppState, time: Date) {
+  const capturedOn = logicalKey(time)
+  // With the daytime lock on, an evening dump plans (and seals) tomorrow. With it off,
+  // there is no ritual to protect: tasks land in today's list whenever they are generated.
+  const evening = state.settings.daytimeLock && (time.getHours() < DAY_START_HOUR || isCaptureOpen(state.settings.captureOpensAt, time))
+  return { capturedOn, target: evening ? addDays(capturedOn, 1) : capturedOn, evening }
+}
+
+export function isNightLocked(state: AppState, time: Date): boolean {
+  return state.settings.daytimeLock && !isCaptureOpen(state.settings.captureOpensAt, time)
+}
+
+// ─── Locked (daytime) ─────────────────────────────────────────────────────────
+
+function LockedView({ state, time, onAddManual }: { state: AppState; time: Date; onAddManual: () => void }) {
+  const [text, setText] = useState('')
+  const mins = minutesUntil(state.settings.captureOpensAt, time)
+
+  const park = () => {
+    if (!text.trim()) return
+    actions.park(text)
+    setText('')
+    haptic()
+    toast('Parked for tonight', 'success')
+  }
+
+  return (
+    <div className="flex min-h-full flex-col px-6 pb-8 pt-7">
+      <Header icon="moon" />
+      <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+        <div className="relative mb-6 flex h-24 w-24 items-center justify-center rounded-full glass-lite text-accent" style={{ animation: 'softPulse 3.5s ease-in-out infinite' }}>
+          <Icon name="lock" size={38} />
+        </div>
+        <h1 className="font-display text-[26px] font-extrabold leading-tight tracking-tight text-ink">
+          Brain dump opens at <span className="text-accent">{formatTime(state.settings.captureOpensAt)}</span>
+        </h1>
+        <p className="mt-2 font-display text-sm font-semibold text-accent">in {formatMinutes(mins)}</p>
+        <p className="mt-4 max-w-[290px] text-[14px] leading-relaxed text-dim">{state.days[logicalKey(time)]?.tasks.some((t) => !t.done) ? 'Daytime is for doing, not re-planning. Your mission is already set — go work on it.' : 'Daytime is for doing, not re-planning. Add what you need by hand, and plan properly tonight.'}</p>
+        <Btn className="mt-6" onClick={onAddManual}>
+          <Icon name="plus" size={18} /> Add a task to today
+        </Btn>
+      </div>
+
+      <div className="rounded-3xl glass-lite p-4">
+        <p className="mb-1 font-display text-[15px] font-bold text-ink">Park a thought for tonight</p>
+        <p className="mb-3 text-[12.5px] leading-relaxed text-dim">Something popped into your head? Leave it here — it’ll be waiting when your brain dump opens.</p>
+        <div className="flex gap-2">
+          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && park()} maxLength={160} placeholder="e.g. ask Priya about the slides" aria-label="Thought to park" className="min-w-0 flex-1 rounded-xl border border-line bg-surface-alt px-3.5 py-2.5 text-[14px] text-ink outline-none focus:border-accent" />
+          <Btn size="sm" onClick={park} disabled={!text.trim()}>
+            Park
+          </Btn>
+        </div>
+        {state.parked.length > 0 && <ParkedList parked={state.parked} />}
+      </div>
+    </div>
+  )
+}
+
+function ParkedList({ parked }: { parked: string[] }) {
+  return (
+    <ul className="mt-3 flex flex-col gap-1.5">
+      {parked.map((p, i) => (
+        <li key={`${i}-${p}`} className="flex items-center gap-2 rounded-xl bg-surface-alt px-3 py-2 text-[13px] text-ink">
+          <span className="min-w-0 flex-1 break-words">{p}</span>
+          <button onClick={() => actions.unpark(i)} aria-label={`Remove “${p}”`} className="press -mr-1 p-1 text-dim">
+            <Icon name="x" size={15} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// ─── Capture ──────────────────────────────────────────────────────────────────
+
+function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state: AppState; time: Date; merge: boolean; onCancelMerge: () => void; onGenerate: (thought: string) => void }) {
+  const [thought, setThought] = useState(state.draft)
+  const [recording, setRecording] = useState(false)
+  const [interim, setInterim] = useState('')
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const voice = useRef<VoiceSession | null>(null)
+  const { evening } = captureTarget(state, time)
+  const voiceFirst = state.settings.inputMode === 'Voice' && VoiceSession.isSupported()
+
+  useEffect(() => {
+    const id = setTimeout(() => actions.setDraft(thought), 400)
+    return () => clearTimeout(id)
+  }, [thought])
+
+  useEffect(() => () => void voice.current?.stop(), [])
+
+  const toggleRecording = () => {
+    if (!voice.current) voice.current = new VoiceSession()
+    if (recording) {
+      voice.current.stop()
+      return
+    }
+    setVoiceError(null)
+    haptic()
+    voice.current.start({
+      onStart: () => setRecording(true),
+      onResult: (text, isFinal) => {
+        if (isFinal) {
+          if (text) setThought((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : prev + text))
+          setInterim('')
+        } else setInterim(text)
+      },
+      onError: (msg) => setVoiceError(msg),
+      onEnd: () => {
+        setRecording(false)
+        setInterim('')
+      },
+    })
+  }
+
+  const full = [...state.parked, thought.trim()].filter(Boolean).join('\n')
+  const canGenerate = full.trim().length >= 3
+  const prompt = PROMPTS[time.getDate() % PROMPTS.length]
+
+  const mic = (big: boolean) => (
+    <button onClick={toggleRecording} aria-label={recording ? 'Stop recording' : 'Start voice capture'} aria-pressed={recording} className={`press relative flex items-center justify-center rounded-full ${recording ? 'gloss bg-accent text-on-accent' : 'lens text-accent'}`} style={{ width: big ? 132 : 52, height: big ? 132 : 52, animation: recording ? undefined : big ? 'softPulse 3s ease-in-out infinite' : undefined, boxShadow: recording ? '0 0 44px rgba(245,200,66,0.55)' : undefined }}>
+      {recording && <span className="absolute inset-0 rounded-full bg-accent" style={{ animation: 'ripple 1.4s ease-out infinite' }} />}
+      <Icon name="mic" size={big ? 46 : 22} className="relative" />
+    </button>
+  )
+
+  return (
+    <div className="flex min-h-full flex-col px-6 pb-8 pt-7">
+      <Header icon="moon">{merge ? <Btn size="sm" variant="outline" onClick={onCancelMerge}>Back</Btn> : null}</Header>
+
+      <h1 className="font-display text-[32px] font-extrabold leading-[1.1] tracking-tight text-ink">
+        {merge ? 'Anything' : 'Dump your'}
+        <br />
+        <span className="text-accent">{merge ? 'else?' : 'thoughts.'}</span>
+      </h1>
+      <p className="mt-2 text-[14px] text-dim">{merge ? 'New thoughts get added to the mission you already have.' : evening ? prompt : 'Your tasks go straight into today’s list.'}</p>
+
+      {voiceFirst && (
+        <div className="mt-7 flex flex-col items-center">
+          {mic(true)}
+          <p className={`mt-3 text-[13px] ${recording ? 'font-semibold text-accent' : 'text-dim'}`}>{recording ? 'Listening… tap to finish' : 'Tap to speak'}</p>
+        </div>
+      )}
+
+      {recording && interim && <p className="mt-3 rounded-xl border border-line bg-accent-soft px-3 py-2 text-center text-[13px] italic text-accent">“{interim}…”</p>}
+      {voiceError && (
+        <p role="alert" className="mt-3 rounded-xl border border-bad/40 bg-bad-soft px-3 py-2 text-center text-[12.5px] text-bad">
+          {voiceError}
+        </p>
+      )}
+
+      {voiceFirst && (
+        <div className="my-5 flex items-center gap-3 text-[12px] text-dim">
+          <span className="h-px flex-1 bg-line" /> or type <span className="h-px flex-1 bg-line" />
+        </div>
+      )}
+
+      <div className={`relative ${voiceFirst ? '' : 'mt-6'}`}>
+        <textarea value={thought} onChange={(e) => setThought(e.target.value)} rows={voiceFirst ? 4 : 7} maxLength={4000} aria-label="Your thoughts" placeholder="Everything in your head — tasks, worries, half-ideas. Messy is fine." className={`w-full resize-none rounded-2xl border-[1.5px] bg-surface p-4 text-[15px] leading-relaxed text-ink outline-none transition-colors focus:border-accent ${thought ? 'border-accent/60' : 'border-line'} ${voiceFirst ? '' : 'pb-16'}`} />
+        {!voiceFirst && VoiceSession.isSupported() && <div className="absolute bottom-4 right-3">{mic(false)}</div>}
+      </div>
+
+      {state.parked.length > 0 && (
+        <div className="mt-3 rounded-2xl glass-lite p-3.5">
+          <p className="font-display text-[13px] font-bold text-ink">Parked during the day · included automatically</p>
+          <ParkedList parked={state.parked} />
+        </div>
+      )}
+
+      <Btn size="lg" full className="mt-4" disabled={!canGenerate} onClick={() => onGenerate(full)}>
+        <Icon name="sparkle" size={18} fill /> {merge ? 'Add to mission' : evening ? 'Generate tomorrow’s mission' : 'Generate today’s mission'}
+      </Btn>
+      <p className="mt-3 text-center text-[11.5px] leading-relaxed text-dim">Worries you can’t act on are set aside for you, not turned into tasks.</p>
+    </div>
+  )
+}
+
+// ─── Already planned ──────────────────────────────────────────────────────────
+
+function PlannedView({ state, day, isTomorrow, streak, onAddMore, onOpenProgress }: { state: AppState; day: DayRecord; isTomorrow: boolean; streak: number; onAddMore: () => void; onOpenProgress: () => void }) {
+  const open = day.tasks.filter((t) => !t.done)
+  const total = open.reduce((a, t) => a + t.minutes, 0)
+  return (
+    <div className="flex min-h-full flex-col px-6 pb-8 pt-7">
+      <Header icon="moon">
+        <StreakChip streak={streak} onClick={onOpenProgress} />
+      </Header>
+
+      <div className="mb-5 flex items-center gap-4">
+        <svg viewBox="0 0 60 60" width={58} height={58} style={{ animation: 'floatMoon 5s ease-in-out infinite' }} aria-hidden="true">
+          <path d="M38 10 A22 22 0 1 1 14 42 A16 16 0 0 0 38 10Z" fill="#f5c842" />
+        </svg>
+        <div>
+          <p className="font-display text-[12px] font-bold uppercase tracking-[0.1em] text-accent">{isTomorrow ? `${weekdayShort(day.date)} is planned` : 'Today is planned'}</p>
+          <h1 className="font-display text-[24px] font-extrabold leading-tight tracking-tight text-ink">{day.headline || (isTomorrow ? 'Tomorrow’s mission is set' : 'Your mission is set')}</h1>
+        </div>
+      </div>
+
+      <div className="rounded-3xl glass-lite p-4">
+        <div className="mb-3 flex items-center justify-between text-[12.5px] text-dim">
+          <span>
+            {open.length} task{open.length === 1 ? '' : 's'} · about {formatMinutes(total)}
+          </span>
+        </div>
+        <ul className="flex flex-col gap-2">
+          {open.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 rounded-2xl bg-surface-alt px-3.5 py-3">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${PRIORITY_META[t.priority].dot}`} />
+              <span className="min-w-0 flex-1 text-[14px] leading-snug text-ink">{t.text}</span>
+              <span className="shrink-0 text-[12px] text-dim">{formatMinutes(t.minutes)}</span>
+              <button onClick={() => actions.deleteTask(day.date, t.id)} aria-label={`Remove “${t.text}”`} className="press -mr-1 p-1 text-dim">
+                <Icon name="x" size={15} />
+              </button>
+            </li>
+          ))}
+          {open.length === 0 && <li className="py-3 text-center text-[13px] text-dim">No tasks left on this mission.</li>}
+        </ul>
+      </div>
+
+      {day.letGo && day.letGo.length > 0 && (
+        <div className="mt-3 rounded-3xl glass-lite p-4">
+          <p className="mb-2 font-display text-[13px] font-bold text-ink">Set down for tonight</p>
+          <ul className="flex flex-col gap-1.5 text-[13px] leading-relaxed text-dim">
+            {day.letGo.map((l, i) => (
+              <li key={i}>☁️ {l}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <Btn variant="outline" full className="mt-4" onClick={onAddMore}>
+        <Icon name="plus" size={17} /> Remembered something else?
+      </Btn>
+      <p className="mt-5 text-center text-[13px] leading-relaxed text-dim">
+        {isTomorrow ? `🔒 Sealed at ${sealTime(day)}. You’ll forget this by morning — NightNote won’t.${state.settings.morningOn ? ` It opens at ${formatTime(state.settings.morningTime)}.` : ''}` : 'You’re set. Head to Today and start with the first one.'}
+      </p>
+    </div>
+  )
+}
+
+// ─── Overlays ─────────────────────────────────────────────────────────────────
+
+const AI_MESSAGES = ['Reading your thoughts…', 'Separating tasks from worries…', 'Choosing what matters most…', 'Shaping tomorrow…']
+
+function AILoading() {
+  const [i, setI] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setI((n) => (n + 1) % AI_MESSAGES.length), 1300)
+    return () => clearInterval(id)
+  }, [])
+  return (
+    <div role="status" className="anim-fade absolute inset-0 z-50 flex flex-col items-center justify-center bg-[rgba(7,14,36,0.94)] backdrop-blur-md">
+      <div className="relative mb-8 h-20 w-20">
+        <div className="absolute inset-0 rounded-full border-2 border-accent/15" />
+        {[0, 1, 2, 3].map((n) => (
+          <span key={n} className="absolute left-1/2 top-1/2 -ml-[5px] -mt-[5px] h-2.5 w-2.5 rounded-full" style={{ background: ['#f5c842', '#3bb06d', '#5b6af7', '#e8903a'][n], animation: `orbit ${1.4 + n * 0.15}s ${n * 0.22}s linear infinite` }} />
+        ))}
+        <Icon name="moon" size={28} fill className="absolute inset-0 m-auto text-accent" />
+      </div>
+      <p key={i} className="anim-fade font-display text-base font-semibold text-ink">
+        {AI_MESSAGES[i]}
+      </p>
+    </div>
+  )
+}
+
+function MissionReady({ mission, day, isTomorrow, morningTime, onClose, onAddMore }: { mission: Mission; day: DayRecord; isTomorrow: boolean; morningTime: string | null; onClose: () => void; onAddMore: () => void }) {
+  const first = day.tasks.find((t) => !t.done && t.id === day.oneThingId) ?? day.tasks.find((t) => !t.done && t.priority === 'high') ?? day.tasks.find((t) => !t.done)
+  const [note, setNote] = useState(day.noteToSelf ?? '')
+  const close = () => {
+    if (isTomorrow) actions.setNoteToSelf(day.date, note)
+    onClose()
+  }
+  return (
+    <Dialog onClose={close} label="Mission ready">
+      <div className="text-center">
+        <svg viewBox="0 0 60 60" width={64} height={64} className="mx-auto mb-4" style={{ animation: 'floatMoon 4s ease-in-out infinite' }} aria-hidden="true">
+          <path d="M38 10 A22 22 0 1 1 14 42 A16 16 0 0 0 38 10Z" fill="#f5c842" />
+        </svg>
+        <h2 className="font-display text-[22px] font-extrabold tracking-tight text-ink">{isTomorrow ? 'Sealed for morning-you' : 'Your mission is ready'}</h2>
+        <p className="mt-2 text-[14px] leading-relaxed text-dim">
+          {day.tasks.filter((t) => !t.done).length} tasks, about {formatMinutes(day.tasks.filter((t) => !t.done).reduce((a, t) => a + t.minutes, 0))}.{first ? (isTomorrow ? ' The one that matters:' : ' You’ll start with:') : ''}
+        </p>
+        {first && <p className="mt-2 rounded-2xl bg-accent-soft px-4 py-3 font-display text-[15px] font-semibold text-accent">{first.text}</p>}
+        {mission.realityCheck && (
+          <div className="mt-4 rounded-2xl border border-p-medium/40 bg-p-medium-soft px-4 py-3 text-left">
+            <p className="mb-1 font-display text-[12px] font-bold uppercase tracking-wider text-p-medium">Reality check</p>
+            <p className="text-[13px] leading-relaxed text-ink">{mission.realityCheck}</p>
+          </div>
+        )}
+        {mission.later.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-surface-alt px-4 py-3 text-left">
+            <p className="mb-1 font-display text-[12px] font-bold uppercase tracking-wider text-dim">Scheduled for later</p>
+            {mission.later.map((l) => (
+              <p key={l.task.id} className="text-[13px] leading-relaxed text-ink">
+                📅 <b>{weekdayShort(addDays(day.date, l.dayOffset))}</b> · {l.task.text}
+              </p>
+            ))}
+          </div>
+        )}
+        {mission.letGo.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-surface-alt px-4 py-3 text-left">
+            <p className="mb-1 font-display text-[12px] font-bold uppercase tracking-wider text-dim">You can put these down</p>
+            {mission.letGo.map((l, i) => (
+              <p key={i} className="text-[13px] leading-relaxed text-ink">
+                ☁️ {l}
+              </p>
+            ))}
+          </div>
+        )}
+        {isTomorrow && (
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Add a line for morning-you (optional)" aria-label="A line for your morning self" className="mt-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3 text-[14px] text-ink outline-none focus:border-accent" />
+        )}
+        {!mission.usedAI && <p className="mt-3 text-[11.5px] text-dim">Planned on your device (AI wasn’t available).</p>}
+        <Btn full size="lg" className="mt-5" onClick={close}>
+          {isTomorrow ? 'Seal it. Good night ✨' : 'Let’s go'}
+        </Btn>
+        <button onClick={onAddMore} className="press mt-3 w-full py-2 text-[13.5px] font-semibold text-dim">
+          I forgot something
+        </button>
+        {isTomorrow && <p className="mt-2 text-[12px] leading-relaxed text-dim">You’ll have forgotten this by morning. {morningTime ? `It comes back to you at ${formatTime(morningTime)}.` : 'It will be waiting when you open the app.'}</p>}
+      </div>
+    </Dialog>
+  )
+}
+
+// ─── Screen ───────────────────────────────────────────────────────────────────
+
+export default function NightScreen({ state, time, streak, onAddManual, onOpenProgress, onGoToday }: { state: AppState; time: Date; streak: number; onAddManual: () => void; onOpenProgress: () => void; onGoToday: () => void }) {
+  const [loading, setLoading] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [ready, setReady] = useState<Mission | null>(null)
+  const [nothing, setNothing] = useState<Mission | null>(null)
+
+  const { target, capturedOn, evening } = captureTarget(state, time)
+  const day = state.days[target]
+  const planned = Boolean(day?.plannedAt) && (day?.tasks.length ?? 0) > 0
+  const locked = isNightLocked(state, time)
+
+  const generate = async (thought: string) => {
+    setLoading(true)
+    const merge = adding && planned
+    const result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time))
+    setLoading(false)
+    // Only worries, nothing to do: say so instead of saving an empty plan.
+    if (!result.tasks.length && !result.later.length) {
+      setNothing(result)
+      actions.setDraft('')
+      return
+    }
+    const later = result.later.map((l) => ({ date: addDays(target, l.dayOffset), task: l.task }))
+    actions.setMission(target, capturedOn, { tasks: result.tasks, thought, headline: result.headline, letGo: result.letGo, oneThingId: result.oneThingId, quote: result.quote, later }, merge)
+    setAdding(false)
+    setReady(result)
+    haptic('success')
+    if (result.fallbackReason) toast(`${result.fallbackReason} — planned on your device instead.`, 'warning')
+  }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="scroll-area anim-screen nav-pad min-h-0 flex-1">
+        {locked ? (
+          <LockedView state={state} time={time} onAddManual={onAddManual} />
+        ) : planned && !adding && day ? (
+          <PlannedView state={state} day={day} isTomorrow={evening} streak={streak} onAddMore={() => setAdding(true)} onOpenProgress={onOpenProgress} />
+        ) : (
+          <CaptureView key={adding ? 'merge' : 'new'} state={state} time={time} merge={adding && planned} onCancelMerge={() => setAdding(false)} onGenerate={generate} />
+        )}
+      </div>
+
+      {loading && <AILoading />}
+      {nothing && (
+        <Dialog onClose={() => setNothing(null)} label="Nothing to plan">
+          <div className="text-center">
+            <h2 className="font-display text-[22px] font-extrabold tracking-tight text-ink">Nothing to do there</h2>
+            <p className="mt-2 text-[14px] leading-relaxed text-dim">That was thoughts, not tasks. That counts too.</p>
+            {nothing.letGo.length > 0 && (
+              <div className="mt-4 rounded-2xl bg-surface-alt px-4 py-3 text-left">
+                {nothing.letGo.map((l, i) => (
+                  <p key={i} className="text-[13px] leading-relaxed text-ink">
+                    ☁️ {l}
+                  </p>
+                ))}
+              </div>
+            )}
+            <Btn full size="lg" className="mt-5" onClick={() => setNothing(null)}>
+              Okay
+            </Btn>
+          </div>
+        </Dialog>
+      )}
+      {ready && day && (
+        <MissionReady
+          mission={ready}
+          day={day}
+          isTomorrow={evening}
+          morningTime={state.settings.morningOn ? state.settings.morningTime : null}
+          onClose={() => {
+            setReady(null)
+            if (!evening) onGoToday()
+          }}
+          onAddMore={() => {
+            setReady(null)
+            setAdding(true)
+          }}
+        />
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Empty your head at night. Wake up to a plan.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  },
+  "title": "NightNote"
+}
