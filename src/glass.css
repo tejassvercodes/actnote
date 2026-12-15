@@ -86,6 +86,24 @@
   backdrop-filter: blur(26px) saturate(180%);
 }
 
+/*
+ * Dialogs and sheets. Android's WebView can't blur through the fading overlay
+ * they sit in, so the page showed through sharply on real phones. The overlay
+ * does the blurring instead (.scrim), and the panel itself is nearly solid so
+ * text stays readable even where blur isn't available.
+ */
+.scrim {
+  background: rgba(3, 7, 20, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.glass-panel {
+  background: color-mix(in srgb, var(--glass-bg-thick) 25%, var(--surface) 75%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .glass-lite {
   background: var(--glass-bg-lite);
   box-shadow:

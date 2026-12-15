@@ -193,8 +193,8 @@ export function DurationPicker({ value, onChange }: { value: number; onChange: (
 export function Sheet({ onClose, children, title }: { onClose: () => void; children: ReactNode; title?: string }) {
   useBackClose(onClose)
   return (
-    <div className="anim-fade absolute inset-0 z-50 flex items-end bg-black/40" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="glass-thick anim-sheet scroll-area max-h-[88%] w-full rounded-t-[30px] px-5 pt-3" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
+    <div className="scrim anim-fade absolute inset-0 z-50 flex items-end" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="glass-thick glass-panel anim-sheet scroll-area max-h-[88%] w-full rounded-t-[30px] px-5 pt-3" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-dim/40" />
         {title && <h2 className="mb-4 font-display text-xl font-extrabold tracking-tight text-ink">{title}</h2>}
         {children}
@@ -206,8 +206,8 @@ export function Sheet({ onClose, children, title }: { onClose: () => void; child
 export function Dialog({ onClose, children, label }: { onClose: () => void; children: ReactNode; label: string }) {
   useBackClose(onClose)
   return (
-    <div className="anim-fade absolute inset-0 z-50 flex items-center justify-center bg-black/45 p-6">
-      <div role="dialog" aria-modal="true" aria-label={label} className="glass-thick anim-pop scroll-area relative max-h-full w-full rounded-[30px] p-7">
+    <div className="scrim anim-fade absolute inset-0 z-50 flex items-center justify-center p-6">
+      <div role="dialog" aria-modal="true" aria-label={label} className="glass-thick glass-panel anim-pop scroll-area relative max-h-full w-full rounded-[30px] p-7">
         {children}
       </div>
     </div>
