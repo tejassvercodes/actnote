@@ -1,3 +1,4 @@
+import { phoneDebug, lastCall } from '../services/diagnostics'
 import { useEffect, useState, type ReactNode } from 'react'
 import { actions, toast, type AppState, type Settings } from '../lib/store'
 import { getAIMode, getUserKey, setUserKey } from '../config/aiConfig'
@@ -44,13 +45,13 @@ export function PrivacyText() {
   return (
     <div className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-dim">
       <p>
-        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s private storage. ActNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
+        <b className="text-ink">Your notes stay on your device.</b> Tasks, typed notes, streaks and settings are stored only in this app’s private storage. ActNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
       </p>
       <p>
-        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump, and your answers to the priority questions, are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by ActNote. If AI is off or unreachable, planning happens entirely on your device.
+        <b className="text-ink">AI planning.</b> When AI is enabled, your dump, unordered focus areas, calendar, unfinished tasks and recent planning totals are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of pushed task names, counts and estimated minutes for the coach line on Progress. Our server keeps no copy. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
-        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: neither ActNote nor its server keeps the audio or the words. When you’re offline, AI is off, or you choose On-device in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
+        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: ActNote keeps no recording or raw transcript. Voice drafts disappear when you leave. Generated tasks and plan details are saved on this phone. When you’re offline, AI is off, or you choose On-device in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
       </p>
       <p>
         <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
@@ -147,6 +148,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       <div className="scroll-area anim-screen nav-pad min-h-0 flex-1 px-6 pb-10 pt-7">
         <Header icon="gear" />
         <h1 className="font-display text-[28px] font-extrabold tracking-tight text-ink">Settings</h1>
+        {phoneDebug && <details className="mt-3 text-xs text-dim"><summary>Debug diagnostics</summary><p>{lastCall.voice}</p><p>{lastCall.plan}</p></details>}
         <p className="mb-6 text-[13px] text-dim">Tune ActNote to your rhythm</p>
 
         <Group title="Your priorities">
@@ -184,7 +186,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           <Row
             icon="sparkle"
             label="Voice recognition"
-            sub={s.voiceEngine === 'whisper' ? 'Whisper: better with names and Hinglish. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'On-device: your phone’s own speech service, words appear as you talk. Works offline.'}
+            sub={s.voiceEngine === 'whisper' ? 'Whisper: English dictation. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'On-device: your phone’s own speech service, words appear as you talk. Offline support depends on your phone.'}
             below={<Segmented options={[{ value: 'whisper', label: 'Whisper' }, { value: 'device', label: 'On-device' }]} value={s.voiceEngine} onChange={(v) => set({ voiceEngine: v })} />}
           />
         </Group>
@@ -215,7 +217,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
         </Group>
 
         <Group title="Intelligence">
-          <Row icon="sparkle" label="AI planning" sub={s.aiEnabled ? 'Your brain dump is sent to Groq to make your plan, only when you press Generate. Nothing is stored.' : 'Off: everything is planned on this phone and nothing is sent anywhere.'}>
+          <Row icon="sparkle" label="AI planning" sub={s.aiEnabled ? 'Generate sends your dump and planning context to Groq. Whisper also sends clips when you stop recording.' : 'Off: planning happens on this phone. Your phone’s voice service may still use the internet.'}>
             <Toggle
               label="AI planning"
               value={s.aiEnabled}

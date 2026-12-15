@@ -2,7 +2,7 @@
 // with Groq replaced by a stand-in so nothing leaves the machine.
 
 import { describe, expect, it, vi } from 'vitest'
-import { checkClip, cleanTranscript, handleTranscribe, isPhantom, transcriptFrom, WHISPER_PROMPT, type TranscribeEnv } from '../server/transcribe'
+import { checkClip, cleanTranscript, handleTranscribe, isPhantom, transcriptFrom, type TranscribeEnv } from '../server/transcribe'
 
 const INSTALL = '123e4567-e89b-42d3-a456-426614174000'
 
@@ -41,15 +41,9 @@ describe('phantom filter', () => {
     }
   })
 
-  it('drops Whisper repeating its own prompt back on silence', () => {
-    expect(cleanTranscript('Hinglish to-do notes in Roman script.')).toBe('')
-    expect(cleanTranscript('Mummy, Papa, Didi, Bhaiya.')).toBe('')
-    expect(cleanTranscript('bijli ka bill, assignment, client call.')).toBe('')
-    expect(transcriptFrom({ segments: [{ text: ' Call the plumber.', no_speech_prob: 0.05 }, { text: ' Mummy, Papa, Didi.', no_speech_prob: 0.9 }] })).toBe('Call the plumber.')
-    // Real speech that shares words with the prompt stays.
-    expect(cleanTranscript('Bijli ka bill bharna hai aur Rahul ko assignment bhejna hai.')).toBe('Bijli ka bill bharna hai aur Rahul ko assignment bhejna hai.')
-    expect(cleanTranscript('Kal subah gym jaana hai')).toBe('Kal subah gym jaana hai')
-    expect(cleanTranscript('Gym.')).toBe('Gym.')
+  it('keeps real English actions including capitals and names', () => {
+    expect(cleanTranscript('CALL PRIYA')).toBe('CALL PRIYA')
+    expect(cleanTranscript('Rahul, Priya, gym.')).toBe('Rahul, Priya, gym.')
   })
 
   it('drops sound captions Whisper writes for noise', () => {
@@ -102,7 +96,7 @@ describe('clip limits', () => {
 })
 
 describe('POST /v1/transcribe', () => {
-  it('sends the clip to Whisper with the key, model, English, the Hinglish prompt and temperature 0', async () => {
+  it('sends the clip to Whisper with the key, model, English, no spelling prompt and temperature 0', async () => {
     const { res, body, send } = await call(request())
     expect(res.status).toBe(200)
     expect(body).toEqual({ text: 'Buy milk' })
@@ -112,7 +106,7 @@ describe('POST /v1/transcribe', () => {
     const sent = init!.body as FormData
     expect(sent.get('model')).toBe('whisper-large-v3-turbo')
     expect(sent.get('language')).toBe('en')
-    expect(sent.get('prompt')).toBe(WHISPER_PROMPT)
+    expect(sent.has('prompt')).toBe(false)
     expect(sent.get('temperature')).toBe('0')
     expect(sent.get('file')).toBeInstanceOf(Blob)
   })
@@ -139,6 +133,7 @@ describe('POST /v1/transcribe', () => {
 
     const byIp = await call(request({ headers: { 'CF-Connecting-IP': '203.0.113.9' } }), makeEnv({ VOICE_LIMITER: limiter(true), IP_LIMITER: limiter(false) }))
     expect(byIp.res.status).toBe(429)
+    expect(byIp.body.error.code).toBe('IP_LIMIT')
   })
 
   it('refuses an upload that says it is too big without reading it', async () => {
@@ -172,4 +167,22 @@ describe('POST /v1/transcribe', () => {
     expect(logged).not.toMatch(/dentist|Secret/)
     expect(JSON.parse(logged)).toMatchObject({ task: 'transcribe', status: 200, clipMs: 12000 })
   })
+})
+
+it('enforces exactly one second and accepts WebView types', () => {
+  expect(checkClip(clip(), '999', makeEnv())).toMatchObject({code:'TOO_SHORT'})
+  for (const type of ['video/webm','audio/webm;codecs=opus','audio/mp4'])
+    expect(checkClip(clip(100,type),'1000',makeEnv()).ok).toBe(true)
+})
+
+it('distinguishes rejected audio, invalid success, and multipart errors', async () => {
+  expect((await call(request(),makeEnv(),groq({},400))).body.error.code).toBe('UPSTREAM_AUDIO')
+  expect((await call(request(),makeEnv(),groq({}))).body.error.code).toBe('BAD_RESPONSE')
+  expect((await call(request({headers:{'Content-Type':'multipart/form-data'}}))).body.error.code).toBe('BAD_FORM')
+})
+
+it('times out while reading transcription, not just headers', async () => {
+  const slow = vi.fn(async (_, init) => ({ok:true,json:()=>new Promise((_,reject)=>init.signal.addEventListener('abort',reject))}))
+  const result=await call(request(),makeEnv({AI_TIMEOUT_MS:'5'}),slow as any)
+  expect(result.body.error.code).toBe('UPSTREAM_TIMEOUT')
 })

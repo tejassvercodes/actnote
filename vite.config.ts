@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
   return {
     envPrefix: ['VITE_'],
     // The version shown in Settings; android/app/build.gradle reads the same package.json.
-    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+    define: { __PHONE_DEBUG__: JSON.stringify(process.env.npm_lifecycle_event === 'android:apk' || mode === 'development'), __APP_VERSION__: JSON.stringify(pkg.version) },
     build: {
       sourcemap: false,
       minify: true,

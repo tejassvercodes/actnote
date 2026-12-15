@@ -6,16 +6,16 @@ it handles data, update this file and the form together.
 
 ## How ActNote handles data, in one paragraph
 
-Tasks, brain dumps, streaks and settings are stored only on the phone. There are no
-accounts, no analytics and no ads. When AI planning is on, the brain-dump text and the person's answers to the five priority questions (role, the areas of life they care about, how they like to work) (and the
-task list for Smart Trim, and a daily summary of task names and counts for the Progress
+Tasks, typed notes, streaks and settings are stored only on the phone. There are no
+accounts, no analytics and no ads. When AI planning is on, the brain-dump text and unordered focus areas, calendar and time, unfinished tasks and recent planning totals (and the
+task list for Smart Trim, and a daily summary of pushed task names, counts, estimated minutes and streak for the Progress
 coach line) is sent over HTTPS to the developer's AI server, which forwards it to Groq to
 generate the plan and returns the answer. Neither the server nor the developer stores it;
 the server logs only the kind of request, its status, the model and how long it took.
-Users can switch AI off in Settings, and then nothing leaves the phone.
+Users can switch AI off in Settings, to stop requests to the AI server. The device speech service may use a network under its own terms.
 
 Voice capture is push-to-talk: the user taps the mic, speaks (at most two minutes) and taps
-again. With Whisper voice recognition (the default) the clip is sent over HTTPS to the same
+again. Raw dictated drafts are held in memory. Generated plans may include dictated details and are saved locally. With Whisper voice recognition (the default) the clip is sent over HTTPS to the same
 server, which forwards it to Groq's Whisper model and returns the text. The audio and the
 text are not stored or logged; the server logs only the clip length, the status and how
 long it took. Offline, with AI off, or with On-device chosen in Settings, the phone's own
@@ -38,11 +38,10 @@ speech service is used and the app sends no audio.
 | App activity › Other user-generated content | Yes | No | **Yes** | Optional (AI can be turned off in Settings) | App functionality |
 | Audio › Voice or sound recordings | Yes | No | **Yes** | Optional (voice capture is optional; On-device can be chosen in Settings, and AI can be turned off) | App functionality |
 
-The answers to the five priority questions (role, the areas of life that matter most, how
-they like to work, focused hours) travel with the brain dump under the same row: user-generated,
+Only unordered focus areas from the quiz travel with the brain dump as user-generated content,
 processed ephemerally, optional (the questions can be skipped, and AI can be turned off).
 
-Everything else: **not collected**. In particular:
+The server also uses a random install ID and network address for rate limiting. Confirm identifier and provider retention disclosures against the deployed configuration before Play submission.
 - **Audio › Music files, Other audio files** — not collected. Only the voice clips in the table above are sent, and only to be turned into text.
 - **Personal info, location, contacts, photos, files, health, financial info** — not collected.
 - **Device or other IDs** — not collected. The random install ID sent to the AI server is used only to limit how often one phone can call it, isn't linked to the person, and isn't stored.

@@ -187,7 +187,7 @@ export function Onboarding({ state }: { state: AppState }) {
       ) : (
         <div>
           <p className="mb-4 text-center text-[12.5px] leading-relaxed text-dim">
-            When you press Generate, your brain dump is sent to our AI service (Groq) to make your plan, and voice clips go there to be written down. Neither is stored, and you can turn AI off in Settings.{' '}
+            With AI on, Whisper sends each optional voice clip to Groq when recording stops. Generate sends your dump and plan context. We save the plan on this phone and discard the recording and raw voice draft. You can turn AI off in Settings.{' '}
             {env.privacyUrl && (
               <a href={env.privacyUrl} target="_blank" rel="noreferrer" className="text-accent underline">
                 Privacy policy

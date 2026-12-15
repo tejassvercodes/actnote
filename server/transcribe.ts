@@ -25,17 +25,9 @@ export interface TranscribeEnv {
 }
 
 /** Clips shorter than this are almost always a mis-tap, and Whisper invents words for them. */
-export const MIN_CLIP_MS = 800
+export const MIN_CLIP_MS = 1000
 /** The phone's own timer and the recorder can disagree by a moment. */
 const DURATION_GRACE_MS = 5_000
-
-/**
- * Whisper follows the spelling of its prompt, so Romanised Hinglish words keep Hindi
- * in Roman script ("kal", "karna hai") instead of Devanagari or a translation.
- * It is a word list, not sentences: on silence Whisper sometimes repeats its prompt,
- * and a list no one would dictate can be recognised and dropped (see echoesPrompt).
- */
-export const WHISPER_PROMPT = 'Hinglish to-do notes in Roman script: kal subah, aaj shaam, karna hai, lena hai, bhejna hai, yaad dilana, Mummy, Papa, Didi, Bhaiya, Rahul, Priya, gym, EMI, bijli ka bill, assignment, client call.'
 
 const INSTALL_ID = /^[0-9a-f-]{36}$/i
 
@@ -56,18 +48,8 @@ function normalise(text: string): string {
     .trim()
 }
 
-/**
- * On silence Whisper sometimes repeats its prompt back ("Bills pay karne hain.").
- * Words that are only a piece of the prompt were not said.
- */
-function echoesPrompt(text: string): boolean {
-  const said = normalise(text)
-  // Three words or more: a lone "gym" or "Rahul" may well have been said.
-  return said.split(' ').length >= 3 && normalise(WHISPER_PROMPT).includes(said)
-}
-
 export function isPhantom(text: string): boolean {
-  return PHANTOMS.has(normalise(text)) || echoesPrompt(text)
+  return PHANTOMS.has(normalise(text))
 }
 
 /** The words to give back: phantom output becomes empty, a tacked-on "Thanks for watching" is cut. */
@@ -77,7 +59,7 @@ export function cleanTranscript(text: string): string {
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪[^♪]*♪?/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  if (/^[^a-z]*$/.test(out) && /[A-Z]{2,}[^A-Za-z]+[A-Z]{2,}/.test(out)) return ''
+  if (/^(?:bell rings|door slams|phone rings|background noise|birds chirping)[.!]?$/i.test(out)) return ''
   for (let i = 0; i < 3 && TRAILING_PHANTOM.test(out); i++) out = out.replace(TRAILING_PHANTOM, '').replace(/[,\s]+$/, '')
   return isPhantom(out) ? '' : out
 }
@@ -138,7 +120,7 @@ export async function handleTranscribe(request: Request, env: TranscribeEnv, jso
   if (!INSTALL_ID.test(installId)) return fail(400, 'NO_INSTALL_ID', 'Missing app install ID.')
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
   const [byInstall, byIp] = await Promise.all([env.VOICE_LIMITER?.limit({ key: installId }), env.IP_LIMITER?.limit({ key: ip })])
-  if (byInstall?.success === false || byIp?.success === false) return fail(429, 'RATE_LIMIT', 'Too many recordings in a minute. Try again shortly.')
+  if (byInstall?.success === false || byIp?.success === false) return fail(429, byIp?.success === false ? 'IP_LIMIT' : 'RATE_LIMIT', 'Too many recordings in a minute. Try again shortly.')
 
   // Refuse an oversized upload before reading it.
   const maxBytes = Number(env.VOICE_MAX_BYTES) || 5_000_000
@@ -162,28 +144,30 @@ export async function handleTranscribe(request: Request, env: TranscribeEnv, jso
   upload.append('file', audio, `clip.${/mp4|m4a|aac/i.test(audio.type) ? 'm4a' : /ogg/i.test(audio.type) ? 'ogg' : /wav/i.test(audio.type) ? 'wav' : 'webm'}`)
   upload.append('model', env.WHISPER_MODEL)
   upload.append('language', 'en')
-  upload.append('prompt', WHISPER_PROMPT)
   upload.append('temperature', '0')
   upload.append('response_format', 'verbose_json')
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), Number(env.AI_TIMEOUT_MS) || 30_000)
+  let body: any
   let res: Response
   try {
     res = await send(env.WHISPER_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, body: upload, signal: controller.signal })
+    if (res.ok) body = await res.json().catch(() => null)
+    if (controller.signal.aborted) return fail(504, 'UPSTREAM_TIMEOUT', 'Transcription took too long.')
   } catch (e: any) {
-    return fail(504, 'UPSTREAM_TIMEOUT', e?.name === 'AbortError' ? 'Transcription took too long.' : 'Couldn’t reach the transcription service.')
+    return fail(504, controller.signal.aborted ? 'UPSTREAM_TIMEOUT' : 'NETWORK', e?.name === 'AbortError' ? 'Transcription took too long.' : 'Couldn’t reach the transcription service.')
   } finally {
     clearTimeout(timer)
   }
 
   if (!res.ok) {
+    if (res.status === 400 || res.status === 415 || res.status === 422) return fail(502, 'UPSTREAM_AUDIO', 'Audio request rejected.')
     if (res.status === 429) return fail(503, 'BUSY', 'Transcription is busy right now. Try again shortly.')
     if (res.status === 401 || res.status === 403) return fail(500, 'NOT_CONFIGURED', 'The AI server’s Groq key isn’t working.')
     return fail(502, 'UPSTREAM', 'The transcription service had a problem.')
   }
-  const body: any = await res.json().catch(() => null)
-  if (!body) return fail(502, 'UPSTREAM', 'The transcription service had a problem.')
+  if (typeof body?.text !== 'string' && !Array.isArray(body?.segments)) return fail(502, 'BAD_RESPONSE', 'The transcription service had a problem.')
 
   const text = cleanTranscript(transcriptFrom(body))
   log(200)

@@ -16,11 +16,7 @@ const WATCH_EVERY_MS = 500
 /** Stop on our own after this much complete silence. */
 const SILENCE_STOP_MS = 45_000
 
-/**
- * The recognizer language. English speakers in India are recognised far better
- * as en-IN (accent, names, Hindi words in Hinglish) than as en-GB or en-US, which
- * phones there are often set to, so India's time zone switches English to en-IN.
- */
+/** Use Indian English in India and otherwise prefer the device's English locale. */
 export function speechLanguage(): string {
   const lang = navigator.language || 'en-US'
   let zone = ''
@@ -29,8 +25,8 @@ export function speechLanguage(): string {
   } catch {
     /* no time zone info */
   }
-  if (lang.toLowerCase().startsWith('en') && /^Asia\/(Kolkata|Calcutta)$/.test(zone)) return 'en-IN'
-  return lang
+  if (/^Asia\/(Kolkata|Calcutta)$/.test(zone)) return 'en-IN'
+  return lang.startsWith('en') ? lang : 'en-US'
 }
 
 /**
@@ -132,16 +128,19 @@ export class VoiceSession {
       )
 
       this.lastSpeechAt = Date.now()
+      if (!this.wanted) { this.finishNative(); return }
       await this.listenNative()
+      if (!this.wanted) { this.finishNative(); return }
       l.onStart()
       this.watcher = setInterval(() => this.watchNative(), WATCH_EVERY_MS)
     } catch (e) {
-      console.warn('Native speech recognition failed', e)
+      console.warn('Native speech recognition failed')
       this.fail('Couldn’t start voice capture. Tap the mic to try again or type instead.')
     }
   }
 
   private async listenNative(attempt = 0): Promise<void> {
+    if (!this.wanted) return
     this.session += 1
     this.sessionEnding = false
     this.nativeLatest = ''

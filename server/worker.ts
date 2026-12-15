@@ -16,7 +16,7 @@
 // Deploy and local testing: see server/README.md.
 
 import { AIError, chatJSON } from '../src/ai/groq'
-import { buildMessages, parseInput, TASK_OPTIONS } from '../src/ai/prompts'
+import { buildMessages, parseInput, TASK_OPTIONS, validPlan } from '../src/ai/prompts'
 import type { AITask } from '../src/ai/types'
 import policyTemplate from '../legal/privacy-policy.html'
 import { handleTranscribe, type RateLimit, type TranscribeEnv } from './transcribe'
@@ -61,30 +61,35 @@ async function handleAI(task: AITask, request: Request, env: Env, cors: Record<s
   const started = Date.now()
   const log = (status: number, model = '') => console.log(JSON.stringify({ task, status, model, ms: Date.now() - started }))
 
+  const reject = (status: number, code: string, message: string) => {
+    log(status)
+    return fail(status, code, message, cors)
+  }
+
   // One phone, and one network address, can only ask so often.
   const installId = request.headers.get('X-Install-Id') ?? ''
-  if (!INSTALL_ID.test(installId)) return fail(400, 'NO_INSTALL_ID', 'Missing app install ID.', cors)
+  if (!INSTALL_ID.test(installId)) return reject(400, 'NO_INSTALL_ID', 'Missing app install ID.')
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
   const [byInstall, byIp] = await Promise.all([env.INSTALL_LIMITER?.limit({ key: installId }), env.IP_LIMITER?.limit({ key: ip })])
   if (byInstall?.success === false || byIp?.success === false) {
-    log(429)
-    return fail(429, 'RATE_LIMIT', 'Too many requests. Try again in a minute.', cors)
+    return reject(429, byIp?.success === false ? 'IP_LIMIT' : 'RATE_LIMIT', 'Too many requests. Try again in a minute.')
   }
 
   const raw = await request.text()
-  if (raw.length > Number(env.MAX_BODY_BYTES)) return fail(413, 'TOO_LARGE', 'Request too large.', cors)
+  if (new TextEncoder().encode(raw).byteLength > Number(env.MAX_BODY_BYTES)) return reject(413, 'TOO_LARGE', 'Request too large.')
   let body: any
   try {
     body = JSON.parse(raw)
   } catch {
-    return fail(400, 'BAD_JSON', 'Body must be JSON.', cors)
+    return reject(400, 'BAD_JSON', 'Body must be JSON.')
   }
+  if (task === 'plan' && typeof body?.input?.thought === 'string' && body.input.thought.length > 4000)
+    return reject(413, 'TOO_LARGE', 'Please shorten the dump.')
   const input = parseInput(task, body?.input)
-  if (!input) return fail(400, 'BAD_INPUT', 'Request is missing what this endpoint needs.', cors)
+  if (!input) return reject(400, 'BAD_INPUT', 'Request is missing what this endpoint needs.')
 
   if (!env.GROQ_API_KEY) {
-    log(500)
-    return fail(500, 'NOT_CONFIGURED', 'The AI server has no Groq key yet.', cors)
+    return reject(500, 'NOT_CONFIGURED', 'The AI server has no Groq key yet.')
   }
   try {
     const { data, model } = await chatJSON({
@@ -93,6 +98,7 @@ async function handleAI(task: AITask, request: Request, env: Env, cors: Record<s
       models: models(env),
       messages: buildMessages(task, input),
       timeoutMs: Number(env.AI_TIMEOUT_MS) || 30_000,
+      validResult: task === 'plan' ? validPlan : undefined,
       cooling,
       ...TASK_OPTIONS[task],
     })
@@ -100,8 +106,7 @@ async function handleAI(task: AITask, request: Request, env: Env, cors: Record<s
     return json(200, { result: data, model }, cors)
   } catch (e) {
     const err = e instanceof AIError ? e : new AIError('The AI failed.', 'UNKNOWN')
-    log(err.status)
-    return fail(err.status, err.code, err.message, cors)
+    return reject(err.status, err.code, err.message)
   }
 }
 

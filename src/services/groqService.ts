@@ -1,3 +1,4 @@
+import { report, safeCode } from './diagnostics'
 import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiConfig'
 import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
@@ -6,7 +7,7 @@ import { planDay, signalsFromModel, signalsFromText, standalonePriority, type Da
 import type { PriorityProfile } from '../lib/profile'
 import { learnedValue, type Learning } from '../lib/priorityLearning'
 import { AIError, chatJSON } from '../ai/groq'
-import { buildMessages, TASK_OPTIONS } from '../ai/prompts'
+import { buildMessages, TASK_OPTIONS, validPlan } from '../ai/prompts'
 import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
 
 export type { CoachDay }
@@ -37,13 +38,17 @@ export interface Mission {
 const cooling = new Map<string, number>()
 let lastModel = env.aiModels[0]
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), env.aiTimeoutMs)
   try {
-    return await fetch(url, { ...init, signal: controller.signal })
+    const res = await fetch(url, { ...init, signal: controller.signal })
+    const body = await res.json().catch(() => null)
+    if (controller.signal.aborted) throw new AIError('Timed out.', 'TIMEOUT', res.status)
+    return { res, body }
   } catch (e: any) {
-    throw new AIError(e?.name === 'AbortError' ? 'The AI took too long to respond.' : 'No internet connection.', 'NETWORK')
+    if (e instanceof AIError) throw e
+    throw new AIError('Connection failed.', controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', 0)
   } finally {
     clearTimeout(timer)
   }
@@ -54,16 +59,13 @@ async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<an
   if (mode === 'local') throw new AIError('AI is off.', 'NO_AI')
 
   if (mode === 'proxy') {
-    const res = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
+    const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Install-Id': getInstallId() },
       body: JSON.stringify({ input }),
     })
-    const body: any = await res.json().catch(() => null)
-    if (!res.ok) {
-      if (res.status === 429) throw new AIError('You’ve used AI a lot in the last minute. Try again shortly.', 'RATE_LIMIT')
-      throw new AIError(body?.error?.message || `AI server returned ${res.status}`, body?.error?.code || `HTTP_${res.status}`)
-    }
+    if (!res.ok) throw new AIError('AI unavailable.', safeCode(body?.error?.code ?? `HTTP_${res.status}`), res.status)
+    if (!body?.result) throw new AIError('Invalid response.', 'BAD_RESPONSE', res.status)
     if (typeof body?.model === 'string') lastModel = body.model
     return body?.result
   }
@@ -74,6 +76,7 @@ async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<an
     models: env.aiModels,
     messages: buildMessages(task, input),
     timeoutMs: env.aiTimeoutMs,
+    validResult: task === 'plan' ? validPlan : undefined,
     cooling,
     ...TASK_OPTIONS[task],
   })
@@ -131,8 +134,7 @@ export async function testConnection(): Promise<{ ok: boolean; message: string }
   if (mode === 'local') return { ok: false, message: getApiKey() || getProxyUrl() ? 'AI is turned off · planning on this phone' : 'On-device planner (no AI set up)' }
   try {
     if (mode === 'proxy') {
-      const res = await fetchWithTimeout(`${getProxyUrl()}/health`, { method: 'GET' })
-      const body: any = await res.json().catch(() => null)
+      const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/health`, { method: 'GET' })
       if (!res.ok || !body?.ok) throw new AIError('The AI server is not responding.', 'HEALTH')
       lastModel = body.model || lastModel
     } else {
@@ -419,19 +421,35 @@ function readMission(parsed: any, thought: string, ctx: PlanContext, local: Loca
 }
 
 export async function generateMission(thought: string, ctx: PlanContext, local: LocalRanking = {}): Promise<Mission> {
-  if (getAIMode() === 'local') return planLocally(thought, ctx, local)
-
+  if (getAIMode() === 'local') {
+    report('plan', 'NO_AI')
+    return planLocally(thought, ctx, local)
+  }
+  report('plan', 'START')
   try {
-    const mission = readMission(await callAI('plan', { thought, ctx }), thought, ctx, local)
-    // An answer with nothing in it at all is a failed generation, not a real "nothing to do".
+    if (thought.length > 4000) throw new AIError('Too long.', 'TOO_LARGE', 0)
+    const requestContext = { ...ctx, existing: ctx.existing.slice(0, 20), minutesLeftToday: undefined }
+    const data = await callAI('plan', { thought, ctx: requestContext })
+    if (!validPlan(data)) throw new AIError('Incomplete plan.', 'BAD_PLAN', 200)
+    const mission = readMission(data, thought, ctx, local)
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
       const offline = planLocally(thought, ctx, local)
-      return offline.tasks.length || offline.later.length ? { ...offline, fallbackReason: 'The AI found nothing to plan' } : mission
+      if (offline.tasks.length || offline.later.length) {
+        report('plan', 'EMPTY_PLAN', 200)
+        return { ...offline, fallbackReason: 'AI returned no tasks' }
+      }
     }
+    report('plan', 'OK', 200)
     return mission
-  } catch (e: any) {
-    console.warn('AI mission failed, using on-device planner', e)
-    return { ...planLocally(thought, ctx, local), fallbackReason: e?.message || 'AI unavailable' }
+  } catch (e) {
+    const code = e instanceof AIError ? safeCode(e.code) : 'UNKNOWN'
+    report('plan', code, e instanceof AIError ? e.status : 0)
+    const reason: Record<string,string> = {
+      NETWORK: 'Connection failed', TIMEOUT: 'AI timed out', RATE_LIMIT: 'AI busy',
+      IP_LIMIT: 'Network request limit', TOO_LARGE: 'Dump too long for AI',
+      BAD_PLAN: 'Incomplete AI response', BAD_JSON: 'Unreadable AI response',
+    }
+    return { ...planLocally(thought, ctx, local), fallbackReason: reason[code] ?? `AI unavailable (${code})` }
   }
 }
 
@@ -471,7 +489,7 @@ export async function smartTrim(open: Task[]): Promise<{ tasks: Task[]; usedAI: 
     if (!out.length) return { tasks: trimLocally(open), usedAI: false }
     return { tasks: out, usedAI: true }
   } catch (e) {
-    console.warn('AI trim failed, trimming on device', e)
+    console.warn('AI trim unavailable')
     return { tasks: trimLocally(open), usedAI: false }
   }
 }

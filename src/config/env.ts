@@ -56,6 +56,9 @@ export const env = {
   /** How long one AI request may take before the on-device planner takes over. */
   aiTimeoutMs: number('VITE_AI_TIMEOUT_MS', 5_000, 120_000),
 
+  voiceTimeoutMs: number('VITE_VOICE_TIMEOUT_MS', 5_000, 120_000),
+  recorderStopMs: number('VITE_RECORDER_STOP_MS', 1_000, 10_000),
+
   /** Shown in the privacy policy. Release builds must set it. */
   contactEmail: text('VITE_CONTACT_EMAIL'),
   /** The public privacy-policy page. Release builds must set it. */

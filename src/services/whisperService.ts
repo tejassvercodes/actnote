@@ -1,3 +1,4 @@
+import { report, safeCode } from './diagnostics'
 // Push-to-talk voice capture: record a short clip in the WebView, send it to the
 // AI server (POST /v1/transcribe), which asks Groq's Whisper for the words.
 //
@@ -21,9 +22,11 @@ export class WhisperError extends Error {
   constructor(
     message: string,
     /** PERMISSION: the user said no to the mic. Others mean "use the on-device recognizer instead". */
-    readonly code: 'PERMISSION' | 'UNSUPPORTED' | 'OFFLINE' | 'NO_AI' | 'RATE_LIMIT' | 'SERVER' | 'NETWORK',
+    readonly code: string,
+    readonly status = 0,
   ) {
     super(message)
+    report('voice', code, status)
   }
 }
 
@@ -58,29 +61,39 @@ export class ClipRecorder {
   private recorder: MediaRecorder | null = null
   private chunks: Blob[] = []
   private startedAt = 0
+  private failed = false
+  private cancelled = false
 
   get recording(): boolean {
     return this.recorder?.state === 'recording'
   }
 
   async start(): Promise<void> {
+    report('voice', 'START')
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (this.cancelled) { this.release(); return }
     } catch (e: any) {
       const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError'
-      throw new WhisperError(denied ? 'Microphone permission is off. Allow it in Android Settings › Apps › ActNote, or type instead.' : 'Couldn’t open the microphone.', denied ? 'PERMISSION' : 'UNSUPPORTED')
+      throw new WhisperError(denied ? 'Microphone permission is off. Allow it in Android Settings › Apps › ActNote, or type instead.' : 'Couldn’t open the microphone.', denied ? 'PERMISSION' : e?.name === 'NotReadableError' ? 'BUSY_MIC' : e?.name === 'OverconstrainedError' ? 'CONSTRAINT' : 'UNSUPPORTED')
     }
     const mimeType = pickMimeType()
     try {
       this.recorder = new MediaRecorder(this.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: BITS_PER_SECOND })
+      this.recorder.ondataavailable = (e) => {
+        if (!this.cancelled && e.data.size) this.chunks.push(e.data)
+      }
+      this.recorder.onerror = () => {
+        this.failed = true
+        this.stream?.getTracks().forEach(t => t.stop())
+      }
+      this.recorder.start()
+      this.startedAt = performance.now()
+      report('voice', 'RECORDING')
     } catch {
       this.release()
-      throw new WhisperError('Recording isn’t supported here.', 'UNSUPPORTED')
+      throw new WhisperError('Could not start recording.', 'UNSUPPORTED')
     }
-    this.chunks = []
-    this.recorder.ondataavailable = (e) => e.data.size && this.chunks.push(e.data)
-    this.recorder.start(1000)
-    this.startedAt = performance.now()
   }
 
   elapsedMs(): number {
@@ -92,19 +105,31 @@ export class ClipRecorder {
     const rec = this.recorder
     if (!rec) return null
     const durationMs = Math.round(this.elapsedMs())
-    if (rec.state !== 'inactive') {
-      await new Promise<void>((resolve) => {
-        rec.onstop = () => resolve()
-        rec.stop()
-      })
+    try {
+      if (rec.state !== 'inactive') {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new WhisperError('Recorder took too long.', 'STOP')), env.recorderStopMs)
+          rec.onstop = () => { clearTimeout(timer); resolve() }
+          try { rec.stop() } catch { clearTimeout(timer); reject(new WhisperError('Recorder stopped.', 'STOP')) }
+        })
+      }
+      if (this.failed) throw new WhisperError('Recording interrupted.', 'STOP')
+      if (durationMs < MIN_CLIP_MS) { report('voice', 'SHORT'); return null }
+      const type = (rec.mimeType || this.chunks[0]?.type || 'audio/webm').split(';')[0]
+      const blob = new Blob(this.chunks, { type })
+      if (!blob.size) throw new WhisperError('Empty recording.', 'EMPTY_CLIP')
+      if (type.includes('webm')) {
+        const head = new Uint8Array(await blob.slice(0,4).arrayBuffer())
+        if (![26,69,223,163].every((b,i) => head[i] === b)) throw new WhisperError('Incomplete recording.', 'BAD_HEADER')
+      }
+      return { blob, durationMs: Math.min(durationMs, MAX_CLIP_MS) }
+    } finally {
+      this.release()
     }
-    const blob = new Blob(this.chunks, { type: rec.mimeType || 'audio/webm' })
-    this.release()
-    if (durationMs < MIN_CLIP_MS || blob.size === 0) return null
-    return { blob, durationMs: Math.min(durationMs, MAX_CLIP_MS) }
   }
 
   cancel() {
+    this.cancelled = true
     try {
       if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()
     } catch {
@@ -132,20 +157,24 @@ export async function transcribe(clip: Clip): Promise<string> {
   form.append('audio', clip.blob, `clip.${ext}`)
   form.append('durationMs', String(clip.durationMs))
 
+  report('voice', 'UPLOAD', 0, clip.blob.size)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), env.aiTimeoutMs)
-  let res: Response
+  const timer = setTimeout(() => controller.abort(), env.voiceTimeoutMs)
+  let status = 0
   try {
-    res = await fetch(`${getProxyUrl()}/v1/transcribe`, { method: 'POST', headers: { 'X-Install-Id': getInstallId() }, body: form, signal: controller.signal })
-  } catch (e: any) {
-    throw new WhisperError(e?.name === 'AbortError' ? 'Writing it down took too long.' : 'No internet connection.', 'NETWORK')
+    const res = await fetch(`${getProxyUrl()}/v1/transcribe`, { method: 'POST', headers: { 'X-Install-Id': getInstallId() }, body: form, signal: controller.signal })
+    status = res.status
+    const body = await res.json().catch(() => null)
+    if (controller.signal.aborted) throw new WhisperError('Timed out.', 'TIMEOUT', status)
+    if (!res.ok) throw new WhisperError('Voice service unavailable.', safeCode(body?.error?.code ?? `HTTP_${status}`), status)
+    if (typeof body?.text !== 'string') throw new WhisperError('Invalid response.', 'BAD_RESPONSE', status)
+    const text = body.text.trim()
+    report('voice', text ? 'OK' : 'EMPTY', status, clip.blob.size)
+    return text
+  } catch (e) {
+    if (e instanceof WhisperError) throw e
+    throw new WhisperError('Could not connect.', controller.signal.aborted ? 'TIMEOUT' : 'NETWORK', status)
   } finally {
     clearTimeout(timer)
   }
-  const body: any = await res.json().catch(() => null)
-  if (!res.ok) {
-    if (res.status === 429) throw new WhisperError('You’ve recorded a lot in the last minute.', 'RATE_LIMIT')
-    throw new WhisperError(body?.error?.message || `Server returned ${res.status}`, 'SERVER')
-  }
-  return typeof body?.text === 'string' ? body.text.trim() : ''
 }
