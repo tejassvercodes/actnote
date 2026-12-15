@@ -17,6 +17,23 @@ const WATCH_EVERY_MS = 500
 const SILENCE_STOP_MS = 45_000
 
 /**
+ * The recognizer language. English speakers in India are recognised far better
+ * as en-IN (accent, names, Hindi words in Hinglish) than as en-GB or en-US, which
+ * phones there are often set to, so India's time zone switches English to en-IN.
+ */
+export function speechLanguage(): string {
+  const lang = navigator.language || 'en-US'
+  let zone = ''
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
+  } catch {
+    /* no time zone info */
+  }
+  if (lang.toLowerCase().startsWith('en') && /^Asia\/(Kolkata|Calcutta)$/.test(zone)) return 'en-IN'
+  return lang
+}
+
+/**
  * Speech-to-text. Uses Android's native recognizer inside the app and the Web
  * Speech API in a browser. Keeps listening across pauses until the user stops it.
  */
@@ -103,6 +120,8 @@ export class VoiceSession {
           this.nativeLatest = text
           this.lastSpeechAt = Date.now()
           l.onResult(text, false)
+          // The final words of an ending phrase have arrived: no need to wait out the grace period.
+          if (this.sessionEnding && this.endTimer) this.finishSession(this.session)
         }),
       )
       this.nativeHandles.push(
@@ -127,7 +146,7 @@ export class VoiceSession {
     this.sessionEnding = false
     this.nativeLatest = ''
     try {
-      await SpeechRecognition.start({ language: navigator.language || 'en-US', maxResults: 1, partialResults: true, popup: false })
+      await SpeechRecognition.start({ language: speechLanguage(), maxResults: 1, partialResults: true, popup: false })
     } catch (e) {
       // "Recognizer busy" right after the previous phrase: give it a moment.
       if (attempt < 3 && this.wanted) {
@@ -154,19 +173,25 @@ export class VoiceSession {
     }
   }
 
-  /** Ends one phrase: waits for its final words, keeps them, and starts listening again. */
+  private endTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** Ends one phrase: waits for its final words (or the grace period), keeps them, and starts listening again. */
   private endSession(session: number, graceMs: number) {
     if (session !== this.session || this.sessionEnding) return
     this.sessionEnding = true
-    setTimeout(() => {
-      if (session !== this.session) return
-      this.commitNative()
-      if (!this.wanted) return
-      this.listenNative().catch(() => {
-        this.listeners?.onError('Voice capture stopped. Tap the mic to carry on.')
-        this.finishNative()
-      })
-    }, graceMs)
+    this.endTimer = setTimeout(() => this.finishSession(session), graceMs)
+  }
+
+  private finishSession(session: number) {
+    if (this.endTimer) clearTimeout(this.endTimer)
+    this.endTimer = null
+    if (session !== this.session) return
+    this.commitNative()
+    if (!this.wanted) return
+    this.listenNative().catch(() => {
+      this.listeners?.onError('Voice capture stopped. Tap the mic to carry on.')
+      this.finishNative()
+    })
   }
 
   private commitNative(): boolean {
@@ -178,7 +203,9 @@ export class VoiceSession {
 
   private finishNative() {
     if (this.watcher) clearInterval(this.watcher)
+    if (this.endTimer) clearTimeout(this.endTimer)
     this.watcher = null
+    this.endTimer = null
     this.session += 1
     this.commitNative()
     this.nativeHandles.forEach((h) => h.remove().catch(() => {}))
@@ -202,7 +229,7 @@ export class VoiceSession {
     const rec = new Ctor()
     rec.continuous = true
     rec.interimResults = true
-    rec.lang = navigator.language || 'en-US'
+    rec.lang = speechLanguage()
 
     rec.onstart = () => l.onStart()
     rec.onresult = (event: any) => {
