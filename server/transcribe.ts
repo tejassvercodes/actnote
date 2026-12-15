@@ -1,0 +1,191 @@
+// POST /v1/transcribe: a push-to-talk clip in, the words out.
+//
+// The app records a short clip (webm/opus) and sends it here as multipart form data:
+//   audio        the clip
+//   durationMs   how long the user held the mic, as the phone measured it
+// The server checks the clip, hands it to Groq's Whisper with the key the app never
+// sees, drops the phrases Whisper is known to invent on silence, and returns { text }.
+//
+// Privacy: the audio and the words are never logged or stored. Only the status,
+// the clip length and how long it took are.
+
+export interface RateLimit {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
+export interface TranscribeEnv {
+  GROQ_API_KEY: string
+  WHISPER_ENDPOINT: string
+  WHISPER_MODEL: string
+  AI_TIMEOUT_MS: string
+  VOICE_MAX_BYTES: string
+  VOICE_MAX_MS: string
+  VOICE_LIMITER?: RateLimit
+  IP_LIMITER?: RateLimit
+}
+
+/** Clips shorter than this are almost always a mis-tap, and Whisper invents words for them. */
+export const MIN_CLIP_MS = 800
+/** The phone's own timer and the recorder can disagree by a moment. */
+const DURATION_GRACE_MS = 5_000
+
+/**
+ * Whisper follows the spelling of its prompt, so Romanised Hinglish words keep Hindi
+ * in Roman script ("kal", "karna hai") instead of Devanagari or a translation.
+ * It is a word list, not sentences: on silence Whisper sometimes repeats its prompt,
+ * and a list no one would dictate can be recognised and dropped (see echoesPrompt).
+ */
+export const WHISPER_PROMPT = 'Hinglish to-do notes in Roman script: kal subah, aaj shaam, karna hai, lena hai, bhejna hai, yaad dilana, Mummy, Papa, Didi, Bhaiya, Rahul, Priya, gym, EMI, bijli ka bill, assignment, client call.'
+
+const INSTALL_ID = /^[0-9a-f-]{36}$/i
+
+/**
+ * What Whisper is known to say when it hears silence, breathing or a tap on the
+ * mic. Compared with punctuation and case stripped.
+ */
+const PHANTOMS = new Set(['', 'you', 'thank you', 'thanks', 'thank you very much', 'thanks for watching', 'thank you for watching', 'thank you so much for watching', 'thanks for watching and see you next time', 'please subscribe', 'subscribe', 'like and subscribe', 'bye', 'bye bye', 'okay', 'ok', 'so', 'hmm', 'um', 'uh', 'music', 'applause', 'silence', 'subtitles by the amaraorg community', 'subtitles by amaraorg'])
+
+/** Sentences Whisper tacks on to the end of real speech that no one says into a planner. */
+const TRAILING_PHANTOM = /(?:^|\s+)(?:(?:thanks|thank you)(?: so much)? for watching|(?:please )?(?:like and )?subscribe(?: to (?:my|the|our) channel)?|subtitles by the amara\.org community)[.!]*\s*$/i
+
+function normalise(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * On silence Whisper sometimes repeats its prompt back ("Bills pay karne hain.").
+ * Words that are only a piece of the prompt were not said.
+ */
+function echoesPrompt(text: string): boolean {
+  const said = normalise(text)
+  // Three words or more: a lone "gym" or "Rahul" may well have been said.
+  return said.split(' ').length >= 3 && normalise(WHISPER_PROMPT).includes(said)
+}
+
+export function isPhantom(text: string): boolean {
+  return PHANTOMS.has(normalise(text)) || echoesPrompt(text)
+}
+
+/** The words to give back: phantom output becomes empty, a tacked-on "Thanks for watching" is cut. */
+export function cleanTranscript(text: string): string {
+  // Sound captions: "[Music]", "(bell rings)", "*cough*", "BELL RINGS".
+  let out = text
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪[^♪]*♪?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (/^[^a-z]*$/.test(out) && /[A-Z]{2,}[^A-Za-z]+[A-Z]{2,}/.test(out)) return ''
+  for (let i = 0; i < 3 && TRAILING_PHANTOM.test(out); i++) out = out.replace(TRAILING_PHANTOM, '').replace(/[,\s]+$/, '')
+  return isPhantom(out) ? '' : out
+}
+
+interface Segment {
+  text?: string
+  no_speech_prob?: number
+}
+
+/**
+ * Joins Whisper's segments, leaving out the ones it is itself sure were not speech.
+ * Falls back to the plain text when there are no segments.
+ */
+export function transcriptFrom(body: { text?: unknown; segments?: unknown }): string {
+  const segments = Array.isArray(body?.segments) ? (body.segments as Segment[]) : null
+  if (segments?.length) {
+    return segments
+      .filter((s) => typeof s?.text === 'string' && !(Number(s.no_speech_prob) > 0.8 && isPhantom(s.text!)))
+      .map((s) => s.text!.trim())
+      .filter(Boolean)
+      .join(' ')
+  }
+  return typeof body?.text === 'string' ? body.text : ''
+}
+
+export type ClipCheck = { ok: true; durationMs: number } | { ok: false; status: number; code: string; message: string }
+
+/** Is this a clip the server should send on: audio, not empty, not too big, not too long? */
+export function checkClip(file: unknown, durationField: unknown, env: Pick<TranscribeEnv, 'VOICE_MAX_BYTES' | 'VOICE_MAX_MS'>): ClipCheck {
+  const maxBytes = Number(env.VOICE_MAX_BYTES) || 5_000_000
+  const maxMs = Number(env.VOICE_MAX_MS) || 120_000
+  if (!(file instanceof Blob) || file.size === 0) return { ok: false, status: 400, code: 'NO_AUDIO', message: 'No recording was sent.' }
+  if (file.type && !/^(audio|video)\/(webm|ogg|mp4|mpeg|m4a|wav|x-wav|aac)\b/i.test(file.type)) return { ok: false, status: 415, code: 'BAD_AUDIO', message: 'That recording format isn’t supported.' }
+  if (file.size > maxBytes) return { ok: false, status: 413, code: 'TOO_LARGE', message: 'That recording is too large.' }
+  const durationMs = Number(durationField)
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return { ok: false, status: 400, code: 'NO_DURATION', message: 'The recording length is missing.' }
+  if (durationMs > maxMs + DURATION_GRACE_MS) return { ok: false, status: 413, code: 'TOO_LONG', message: 'Recordings can be up to two minutes.' }
+  if (durationMs < MIN_CLIP_MS) return { ok: false, status: 400, code: 'TOO_SHORT', message: 'That was too short to hear.' }
+  return { ok: true, durationMs }
+}
+
+type Json = (status: number, body: unknown) => Response
+
+/**
+ * Handles one transcription request. `send` posts to Groq (fetch in production, a
+ * stand-in in tests); `json` builds the response with the caller's CORS headers.
+ */
+export async function handleTranscribe(request: Request, env: TranscribeEnv, json: Json, send: typeof fetch = fetch): Promise<Response> {
+  const started = Date.now()
+  let clipMs = 0
+  const log = (status: number) => console.log(JSON.stringify({ task: 'transcribe', status, clipMs, ms: Date.now() - started }))
+  const fail = (status: number, code: string, message: string) => {
+    log(status)
+    return json(status, { error: { code, message } })
+  }
+
+  const installId = request.headers.get('X-Install-Id') ?? ''
+  if (!INSTALL_ID.test(installId)) return fail(400, 'NO_INSTALL_ID', 'Missing app install ID.')
+  const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+  const [byInstall, byIp] = await Promise.all([env.VOICE_LIMITER?.limit({ key: installId }), env.IP_LIMITER?.limit({ key: ip })])
+  if (byInstall?.success === false || byIp?.success === false) return fail(429, 'RATE_LIMIT', 'Too many recordings in a minute. Try again shortly.')
+
+  // Refuse an oversized upload before reading it.
+  const maxBytes = Number(env.VOICE_MAX_BYTES) || 5_000_000
+  if (Number(request.headers.get('Content-Length')) > maxBytes + 64_000) return fail(413, 'TOO_LARGE', 'That recording is too large.')
+
+  let form: FormData
+  try {
+    form = await request.formData()
+  } catch {
+    return fail(400, 'BAD_FORM', 'Send the recording as form data.')
+  }
+  const file = form.get('audio')
+  const check = checkClip(file, form.get('durationMs'), env)
+  if (!check.ok) return fail(check.status, check.code, check.message)
+  clipMs = check.durationMs
+
+  if (!env.GROQ_API_KEY) return fail(500, 'NOT_CONFIGURED', 'The AI server has no Groq key yet.')
+
+  const audio = file as Blob
+  const upload = new FormData()
+  upload.append('file', audio, `clip.${/mp4|m4a|aac/i.test(audio.type) ? 'm4a' : /ogg/i.test(audio.type) ? 'ogg' : /wav/i.test(audio.type) ? 'wav' : 'webm'}`)
+  upload.append('model', env.WHISPER_MODEL)
+  upload.append('language', 'en')
+  upload.append('prompt', WHISPER_PROMPT)
+  upload.append('temperature', '0')
+  upload.append('response_format', 'verbose_json')
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), Number(env.AI_TIMEOUT_MS) || 30_000)
+  let res: Response
+  try {
+    res = await send(env.WHISPER_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, body: upload, signal: controller.signal })
+  } catch (e: any) {
+    return fail(504, 'UPSTREAM_TIMEOUT', e?.name === 'AbortError' ? 'Transcription took too long.' : 'Couldn’t reach the transcription service.')
+  } finally {
+    clearTimeout(timer)
+  }
+
+  if (!res.ok) {
+    if (res.status === 429) return fail(503, 'BUSY', 'Transcription is busy right now. Try again shortly.')
+    if (res.status === 401 || res.status === 403) return fail(500, 'NOT_CONFIGURED', 'The AI server’s Groq key isn’t working.')
+    return fail(502, 'UPSTREAM', 'The transcription service had a problem.')
+  }
+  const body: any = await res.json().catch(() => null)
+  if (!body) return fail(502, 'UPSTREAM', 'The transcription service had a problem.')
+
+  const text = cleanTranscript(transcriptFrom(body))
+  log(200)
+  return json(200, { text })
+}

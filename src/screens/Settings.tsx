@@ -50,7 +50,7 @@ export function PrivacyText() {
         <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump, and your answers to the priority questions, are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by ActNote. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
-        <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. ActNote does not record or keep audio.
+        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: neither ActNote nor its server keeps the audio or the words. When you’re offline, AI is off, or you choose On-device in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
       </p>
       <p>
         <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
@@ -181,6 +181,12 @@ export default function SettingsScreen({ state }: { state: AppState }) {
               <Segmented options={[{ value: 'Voice', label: 'Voice' }, { value: 'Text', label: 'Text' }]} value={s.inputMode} onChange={(v) => set({ inputMode: v })} />
             </div>
           </Row>
+          <Row
+            icon="sparkle"
+            label="Voice recognition"
+            sub={s.voiceEngine === 'whisper' ? 'Whisper: better with names and Hinglish. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'On-device: your phone’s own speech service, words appear as you talk. Works offline.'}
+            below={<Segmented options={[{ value: 'whisper', label: 'Whisper' }, { value: 'device', label: 'On-device' }]} value={s.voiceEngine} onChange={(v) => set({ voiceEngine: v })} />}
+          />
         </Group>
 
         <Group title="Reminders">

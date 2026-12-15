@@ -34,9 +34,12 @@
 
     <!-- Permissions -->
 
-    <!-- INTERNET: AI planning. RECORD_AUDIO (voice capture) and POST_NOTIFICATIONS (reminders)
-         are contributed by the Capacitor plugins. -->
+    <!-- INTERNET: AI planning and Whisper voice. POST_NOTIFICATIONS (reminders) is contributed
+         by a Capacitor plugin. RECORD_AUDIO and MODIFY_AUDIO_SETTINGS: push-to-talk recording in the
+         WebView; Capacitor's BridgeWebChromeClient asks for both before granting the mic to the page. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Reminders do not need to-the-minute delivery, so drop the exact-alarm permission the
          notifications plugin declares; Google Play restricts it to alarm and calendar apps. -->

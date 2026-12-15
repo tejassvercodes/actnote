@@ -67,6 +67,8 @@ export interface Settings {
   morningTime: string
   middayNudge: boolean
   inputMode: 'Voice' | 'Text'
+  /** Whisper: clip sent to the AI server, better with names and Hinglish. Device: the phone's own recognizer, works offline. */
+  voiceEngine: 'whisper' | 'device'
   theme: 'system' | 'light' | 'dark'
   /** Off: nothing is sent to the AI; everything is planned on the phone. */
   aiEnabled: boolean
@@ -101,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   morningTime: '07:30',
   middayNudge: true,
   inputMode: 'Voice',
+  voiceEngine: 'whisper',
   theme: 'system',
   aiEnabled: true,
 }
@@ -257,6 +260,7 @@ function sanitizeState(raw: any): AppState {
       const s = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) }
       s.profile = sanitizeProfile(s.profile)
       s.profileAsked = Boolean(s.profileAsked)
+      if (s.voiceEngine !== 'whisper' && s.voiceEngine !== 'device') s.voiceEngine = DEFAULT_SETTINGS.voiceEngine
       return s
     })(),
     coach: raw.coach && typeof raw.coach.text === 'string' ? raw.coach : undefined,

@@ -20,6 +20,11 @@ MAX_BODY_BYTES = "24000"
 # The app runs at https://localhost on Android; the dev server is http://localhost:3000.
 ALLOWED_ORIGINS = "https://localhost,http://localhost:3000"
 CONTACT_EMAIL = ""
+# Push-to-talk transcription (POST /v1/transcribe): Groq Whisper, at most 2 minutes and 5 MB a clip.
+WHISPER_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
+WHISPER_MODEL = "whisper-large-v3-turbo"
+VOICE_MAX_BYTES = "5000000"
+VOICE_MAX_MS = "120000"
 
 # How often one phone (and one network address) may call the AI. Period must be 10 or 60 seconds.
 [[ratelimits]]
@@ -31,6 +36,12 @@ simple = { limit = 10, period = 60 }
 name = "IP_LIMITER"
 namespace_id = "1002"
 simple = { limit = 40, period = 60 }
+
+# Voice clips cost more than text, so one phone gets fewer of them.
+[[ratelimits]]
+name = "VOICE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 6, period = 60 }
 
 [observability]
 enabled = true

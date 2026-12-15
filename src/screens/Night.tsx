@@ -4,6 +4,7 @@ import { DAY_START_HOUR, addDays, formatMinutes, formatTime, isCaptureOpen, logi
 import { generateMission, type Mission } from '../services/groqService'
 import { buildPlanContext } from '../services/planContext'
 import { VoiceSession } from '../services/voiceService'
+import { ClipRecorder, MAX_CLIP_MS, WARN_CLIP_MS, WhisperError, canRecord, transcribe, whisperUnavailable, type Clip } from '../services/whisperService'
 import { haptic } from '../lib/native'
 import { Btn, Dialog, Header, Icon, PRIORITY_META, StreakChip } from '../components/ui'
 import { sealTime } from '../components/Overlays'
@@ -96,33 +97,60 @@ function ParkedList({ parked }: { parked: string[] }) {
 
 function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state: AppState; time: Date; merge: boolean; onCancelMerge: () => void; onGenerate: (thought: string) => void }) {
   const [thought, setThought] = useState(state.draft)
+  /** The on-device recognizer is listening. */
   const [recording, setRecording] = useState(false)
   const [interim, setInterim] = useState('')
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const voice = useRef<VoiceSession | null>(null)
+  // Push-to-talk with Whisper: recording a clip, then writing it down.
+  const [clipPhase, setClipPhase] = useState<'idle' | 'recording' | 'writing'>('idle')
+  const [clipMs, setClipMs] = useState(0)
+  const clip = useRef<ClipRecorder | null>(null)
+  const clipTimer = useRef<ReturnType<typeof setInterval> | null>(null)
+  /** After Whisper fails, the rest of this visit uses the on-device recognizer. */
+  const useDevice = useRef(false)
+  const mounted = useRef(true)
   const { evening, sealed } = captureTarget(state, time)
-  const voiceFirst = state.settings.inputMode === 'Voice' && VoiceSession.isSupported()
+  const canSpeak = VoiceSession.isSupported() || canRecord()
+  const voiceFirst = state.settings.inputMode === 'Voice' && canSpeak
 
   useEffect(() => {
     const id = setTimeout(() => actions.setDraft(thought), 400)
     return () => clearTimeout(id)
   }, [thought])
 
-  useEffect(() => () => void voice.current?.stop(), [])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      void voice.current?.stop()
+      if (clipTimer.current) clearInterval(clipTimer.current)
+      clip.current?.cancel()
+      clip.current = null
+    }
+  }, [])
 
-  const toggleRecording = () => {
-    if (!voice.current) voice.current = new VoiceSession()
-    if (recording) {
-      voice.current.stop()
+  // Leaving the app mid-recording keeps what was said so far.
+  useEffect(() => {
+    const onHide = () => document.visibilityState === 'hidden' && clip.current && void finishClip()
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  })
+
+  const append = (text: string) => setThought((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : prev + text))
+
+  const startDevice = () => {
+    if (!VoiceSession.isSupported()) {
+      setVoiceError('Voice capture needs an internet connection here. Type your thoughts instead.')
       return
     }
-    setVoiceError(null)
+    if (!voice.current) voice.current = new VoiceSession()
     haptic()
     voice.current.start({
       onStart: () => setRecording(true),
       onResult: (text, isFinal) => {
         if (isFinal) {
-          if (text) setThought((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : prev + text))
+          if (text) append(text)
           setInterim('')
         } else setInterim(text)
       },
@@ -134,16 +162,118 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
     })
   }
 
+  const startClip = async () => {
+    const rec = new ClipRecorder()
+    clip.current = rec
+    try {
+      await rec.start()
+    } catch (e) {
+      clip.current = null
+      if (e instanceof WhisperError && e.code === 'PERMISSION') {
+        setVoiceError(e.message)
+        return
+      }
+      useDevice.current = true
+      toast('Couldn’t record here, so on-device voice is listening instead.', 'warning')
+      startDevice()
+      return
+    }
+    if (!mounted.current || clip.current !== rec) {
+      rec.cancel()
+      return
+    }
+    haptic()
+    setClipMs(0)
+    setClipPhase('recording')
+    clipTimer.current = setInterval(() => {
+      const ms = rec.elapsedMs()
+      setClipMs(ms)
+      if (ms >= MAX_CLIP_MS) void finishClip()
+    }, 250)
+  }
+
+  /** One retry for a dropped connection or a server hiccup, then give up. */
+  const writeDown = async (c: Clip): Promise<string> => {
+    try {
+      return await transcribe(c)
+    } catch (e) {
+      if (!(e instanceof WhisperError) || (e.code !== 'NETWORK' && e.code !== 'SERVER')) throw e
+      await new Promise((r) => setTimeout(r, 800))
+      return transcribe(c)
+    }
+  }
+
+  const finishClip = async () => {
+    const rec = clip.current
+    if (!rec) return
+    clip.current = null
+    if (clipTimer.current) clearInterval(clipTimer.current)
+    clipTimer.current = null
+    haptic()
+    setClipPhase('writing')
+    const c = await rec.stop()
+    if (!c) {
+      if (mounted.current) setClipPhase('idle')
+      toast('That was too short to hear. Tap, speak, then tap again.')
+      return
+    }
+    try {
+      const text = await writeDown(c)
+      if (!mounted.current) return
+      if (text) append(text)
+      else toast('Didn’t catch any words. Try again a little closer to the mic.')
+    } catch (e) {
+      console.warn('Whisper transcription failed', e instanceof WhisperError ? e.code : e)
+      useDevice.current = true
+      const why = e instanceof WhisperError && e.code === 'RATE_LIMIT' ? 'You’ve recorded a lot just now. ' : e instanceof WhisperError && e.code === 'OFFLINE' ? 'You’re offline. ' : 'Couldn’t write that down. '
+      toast(`${why}Tap the mic to say it again with on-device voice.`, 'warning')
+    } finally {
+      if (mounted.current) setClipPhase('idle')
+    }
+  }
+
+  const toggleRecording = () => {
+    if (clipPhase === 'writing') return
+    if (clipPhase === 'recording') {
+      void finishClip()
+      return
+    }
+    if (recording) {
+      voice.current?.stop()
+      return
+    }
+    setVoiceError(null)
+    if (state.settings.voiceEngine === 'whisper' && !useDevice.current) {
+      const why = whisperUnavailable()
+      if (!why) {
+        void startClip()
+        return
+      }
+      // Only worth a word when the person can't see why: AI off and offline are their own doing.
+      if (VoiceSession.isSupported()) toast(why.code === 'OFFLINE' ? 'You’re offline, so on-device voice is listening.' : why.code === 'NO_AI' ? 'AI is off, so on-device voice is listening.' : 'On-device voice is listening.')
+    }
+    startDevice()
+  }
+
+  const clipClock = `${Math.floor(clipMs / 60000)}:${String(Math.floor((clipMs % 60000) / 1000)).padStart(2, '0')}`
+  const clipNearEnd = clipPhase === 'recording' && clipMs >= WARN_CLIP_MS
+  const busy = recording || clipPhase !== 'idle'
+  const status = clipPhase === 'recording' ? `${clipClock} · tap to finish` : clipPhase === 'writing' ? 'Writing it down…' : recording ? 'Listening… tap to finish' : 'Tap to speak'
+
   const full = [...state.parked, thought.trim()].filter(Boolean).join('\n')
   const canGenerate = full.trim().length >= 3
   const prompt = PROMPTS[time.getDate() % PROMPTS.length]
 
-  const mic = (big: boolean) => (
-    <button onClick={toggleRecording} aria-label={recording ? 'Stop recording' : 'Start voice capture'} aria-pressed={recording} className={`press relative flex items-center justify-center rounded-full ${recording ? 'gloss bg-accent text-on-accent' : 'lens text-accent'}`} style={{ width: big ? 112 : 52, height: big ? 112 : 52, animation: recording ? undefined : big ? 'softPulse 3s ease-in-out infinite' : undefined, boxShadow: recording ? '0 0 44px rgba(245,200,66,0.55)' : undefined }}>
-      {recording && <span className="absolute inset-0 rounded-full bg-accent" style={{ animation: 'ripple 1.4s ease-out infinite' }} />}
-      <Icon name="mic" size={big ? 40 : 22} className="relative" />
-    </button>
-  )
+  const mic = (big: boolean) => {
+    const red = clipPhase === 'recording'
+    const writing = clipPhase === 'writing'
+    return (
+      <button onClick={toggleRecording} disabled={writing} aria-label={writing ? 'Writing it down' : busy ? 'Stop recording' : 'Start voice capture'} aria-pressed={busy} className={`press relative flex items-center justify-center rounded-full transition-colors ${red ? 'text-white' : recording ? 'gloss bg-accent text-on-accent' : 'lens text-accent'} ${writing ? 'opacity-70' : ''}`} style={{ width: big ? 112 : 52, height: big ? 112 : 52, background: red ? 'rgb(240,106,106)' : undefined, animation: red ? 'recGlow 1.8s ease-in-out infinite' : recording || writing ? undefined : big ? 'softPulse 3s ease-in-out infinite' : undefined, boxShadow: recording ? '0 0 44px rgba(245,200,66,0.55)' : undefined }}>
+        {(recording || red) && <span className="absolute inset-0 rounded-full" style={{ background: red ? 'rgba(240,106,106,0.6)' : 'var(--accent)', animation: 'ripple 1.6s ease-out infinite' }} />}
+        {writing ? <span className="relative block rounded-full border-2 border-current border-t-transparent" style={{ width: big ? 34 : 20, height: big ? 34 : 20, animation: 'spin 0.9s linear infinite' }} /> : <Icon name="mic" size={big ? 40 : 22} className="relative" />}
+      </button>
+    )
+  }
 
   return (
     <div className="flex min-h-full flex-col px-6 pb-1 pt-7">
@@ -159,8 +289,19 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       {voiceFirst && (
         <div className="mt-5 flex flex-col items-center">
           {mic(true)}
-          <p className={`mt-2.5 text-[13px] ${recording ? 'font-semibold text-accent' : 'text-dim'}`}>{recording ? 'Listening… tap to finish' : 'Tap to speak'}</p>
+          <p aria-live="polite" className={`mt-2.5 text-[13px] tabular-nums ${clipPhase === 'recording' ? 'font-semibold' : recording ? 'font-semibold text-accent' : 'text-dim'}`} style={clipPhase === 'recording' ? { color: 'rgb(240,106,106)' } : undefined}>
+            {status}
+          </p>
+          {clipNearEnd && <p className="mt-1 text-[12px] text-dim">Stops on its own at 2:00</p>}
         </div>
+      )}
+
+      {!voiceFirst && clipPhase !== 'idle' && (
+        <p aria-live="polite" className="mt-3 rounded-xl border border-line bg-surface-alt px-3 py-2 text-center text-[13px] tabular-nums text-ink">
+          {clipPhase === 'recording' ? <span style={{ color: 'rgb(240,106,106)' }}>● </span> : null}
+          {status}
+          {clipNearEnd ? ' · stops at 2:00' : ''}
+        </p>
       )}
 
       {recording && interim && <p className="mt-3 rounded-xl border border-line bg-accent-soft px-3 py-2 text-center text-[13px] italic text-accent">“{interim}…”</p>}
@@ -178,7 +319,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
 
       <div className={`relative flex min-h-[104px] flex-1 flex-col ${voiceFirst ? '' : 'mt-5'}`}>
         <textarea value={thought} onChange={(e) => setThought(e.target.value)} maxLength={4000} aria-label="Your thoughts" placeholder="Everything in your head — tasks, worries, half-ideas. Messy is fine." className={`min-h-0 w-full flex-1 resize-none rounded-2xl border-[1.5px] bg-surface p-4 text-[15px] leading-relaxed text-ink outline-none transition-colors focus:border-accent ${thought ? 'border-accent/60' : 'border-line'} ${voiceFirst ? '' : 'pb-16'}`} />
-        {!voiceFirst && VoiceSession.isSupported() && <div className="absolute bottom-4 right-3">{mic(false)}</div>}
+        {!voiceFirst && canSpeak && <div className="absolute bottom-4 right-3">{mic(false)}</div>}
       </div>
 
       {state.parked.length > 0 && (

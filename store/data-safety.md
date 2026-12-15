@@ -14,6 +14,13 @@ generate the plan and returns the answer. Neither the server nor the developer s
 the server logs only the kind of request, its status, the model and how long it took.
 Users can switch AI off in Settings, and then nothing leaves the phone.
 
+Voice capture is push-to-talk: the user taps the mic, speaks (at most two minutes) and taps
+again. With Whisper voice recognition (the default) the clip is sent over HTTPS to the same
+server, which forwards it to Groq's Whisper model and returns the text. The audio and the
+text are not stored or logged; the server logs only the clip length, the status and how
+long it took. Offline, with AI off, or with On-device chosen in Settings, the phone's own
+speech service is used and the app sends no audio.
+
 ## Form answers
 
 **Does your app collect or share any of the required user data types?** Yes
@@ -29,20 +36,21 @@ Users can switch AI off in Settings, and then nothing leaves the phone.
 | Category › type | Collected | Shared | Processed ephemerally | Required or optional | Purpose |
 |---|---|---|---|---|---|
 | App activity › Other user-generated content | Yes | No | **Yes** | Optional (AI can be turned off in Settings) | App functionality |
+| Audio › Voice or sound recordings | Yes | No | **Yes** | Optional (voice capture is optional; On-device can be chosen in Settings, and AI can be turned off) | App functionality |
 
 The answers to the five priority questions (role, the areas of life that matter most, how
 they like to work, focused hours) travel with the brain dump under the same row: user-generated,
 processed ephemerally, optional (the questions can be skipped, and AI can be turned off).
 
 Everything else: **not collected**. In particular:
-- **Audio** — not collected. Voice is turned into text by the phone's own speech service; the app never records, stores or sends audio.
+- **Audio › Music files, Other audio files** — not collected. Only the voice clips in the table above are sent, and only to be turned into text.
 - **Personal info, location, contacts, photos, files, health, financial info** — not collected.
 - **Device or other IDs** — not collected. The random install ID sent to the AI server is used only to limit how often one phone can call it, isn't linked to the person, and isn't stored.
 - **App info and performance (crash logs, diagnostics)** — not collected by the app. (Play Console's own Android vitals don't count.)
 
 ### Why "Shared: No"
 
-Groq processes the text as the developer's service provider, to produce the plan and
+Groq processes the text and voice clips as the developer's service provider, to produce the plan and
 nothing else. Google's form treats a transfer to a service provider acting on your behalf
 as collection, not sharing. If Google's reviewer asks, the in-app consent line (onboarding)
 and the privacy policy both name Groq.
@@ -56,6 +64,7 @@ and the privacy policy both name Groq.
 - **Target audience:** 13 and over (keeps the app out of the Families / children's programme).
 - **News app / health app / financial features / government app:** No.
 - **Permissions declared:**
-  - `RECORD_AUDIO` — voice capture of the user's own notes, only while they tap the mic.
+  - `RECORD_AUDIO` — voice capture of the user's own notes, only between their tap to start and tap to stop.
+  - `MODIFY_AUDIO_SETTINGS` — needed by the in-app recorder (normal permission, no prompt).
   - `POST_NOTIFICATIONS` — the night reminder, morning mission and midday nudge the user switches on.
   - No exact alarms (`SCHEDULE_EXACT_ALARM` is removed from the manifest).

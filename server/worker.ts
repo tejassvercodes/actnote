@@ -3,6 +3,7 @@
 //   POST /v1/plan    brain dump → plan        body: { input: { thought, ctx } }
 //   POST /v1/trim    lighten a task list      body: { input: { tasks } }
 //   POST /v1/coach   one-line pattern insight body: { input: { days, streak } }
+//   POST /v1/transcribe  push-to-talk clip → text  multipart: audio, durationMs (see transcribe.ts)
 //   GET  /health     is the server up, which model leads
 //   GET  /privacy    the privacy policy page (Google Play links here)
 //
@@ -18,12 +19,9 @@ import { AIError, chatJSON } from '../src/ai/groq'
 import { buildMessages, parseInput, TASK_OPTIONS } from '../src/ai/prompts'
 import type { AITask } from '../src/ai/types'
 import policyTemplate from '../legal/privacy-policy.html'
+import { handleTranscribe, type RateLimit, type TranscribeEnv } from './transcribe'
 
-interface RateLimit {
-  limit(options: { key: string }): Promise<{ success: boolean }>
-}
-
-interface Env {
+interface Env extends TranscribeEnv {
   GROQ_API_KEY: string
   GROQ_ENDPOINT: string
   AI_MODELS: string
@@ -122,6 +120,10 @@ export default {
       const email = env.CONTACT_EMAIL?.trim()
       const contact = email ? `<a href="mailto:${email}"><strong>${email}</strong></a>` : 'the email address on the ActNote Google Play page'
       return new Response(policyTemplate.split('{{CONTACT}}').join(contact), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/v1/transcribe') {
+      return handleTranscribe(request, env, (status, body) => json(status, body, cors))
     }
 
     const match = /^\/v1\/([a-z]+)$/.exec(url.pathname)

@@ -9,6 +9,7 @@ list, asks Groq, and sends the plan back. It also serves the privacy policy at `
 | `POST /v1/plan` | Brain dump → plan |
 | `POST /v1/trim` | Smart Trim |
 | `POST /v1/coach` | One-line coach on Progress |
+| `POST /v1/transcribe` | Push-to-talk clip (multipart `audio`, `durationMs`) → `{ text }` via Groq Whisper (`server/transcribe.ts`) |
 | `GET /health` | `{ ok, model }` — used by Settings and the release check |
 | `GET /privacy` | The privacy policy (Google Play links here) |
 
@@ -34,9 +35,9 @@ The prompts are `src/ai/prompts.ts`, shared with the app. Change a prompt, run
 ## Protection
 
 - **No key in the app.** Release builds refuse to build with one (`scripts/check-release.cjs`).
-- **Rate limits** (`wrangler.toml`): 10 requests a minute per phone, 40 per network address. Requests without an app install ID are refused.
-- **Only three jobs.** It can't be used as a general Groq proxy: requests must match what each endpoint expects, sizes are capped, and the prompts are fixed on the server.
-- **No note text is logged.** Logs hold the endpoint, status, model and duration only (`npm run server:logs` to watch them).
+- **Rate limits** (`wrangler.toml`): 10 requests a minute per phone, 40 per network address, and 6 voice clips a minute per phone. Clips are capped at 2 minutes and 5 MB. Requests without an app install ID are refused.
+- **Only four jobs.** It can't be used as a general Groq proxy: requests must match what each endpoint expects, sizes are capped, and the prompts are fixed on the server.
+- **No note text or audio is logged.** Logs hold the endpoint, status, model, clip length and duration only (`npm run server:logs` to watch them).
 
 ## Costs
 

@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "types": []
   },
-  "include": ["worker.ts", "modules.d.ts", "../src/ai"]
+  "include": ["worker.ts", "transcribe.ts", "modules.d.ts", "../src/ai"]
 }

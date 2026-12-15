@@ -28,7 +28,9 @@
       <p>If AI planning is unavailable or not set up, planning is done entirely on your device and nothing is sent anywhere.</p>
 
       <h2>Microphone</h2>
-      <p>If you use voice capture, ActNote asks for microphone permission and uses your device's speech-recognition service to convert speech to text while you are recording. ActNote does not record, store or transmit audio itself. Your device's speech service (for example, Google's) may process audio under its own terms.</p>
+      <p>If you use voice capture, ActNote asks for microphone permission and listens only between your tap to start and your tap to stop (at most two minutes).</p>
+      <p><strong>Whisper voice recognition (the default).</strong> The recording is sent over an encrypted connection, through the developer's server, to Groq, Inc., whose Whisper model turns it into text that is added to your brain dump. The recording and the text are processed only to do this and are not stored: the developer's server keeps neither and logs only the length of the clip and whether it worked. Groq processes the audio under its own privacy policy (linked above). Voice capture is optional; you can type instead.</p>
+      <p><strong>On-device voice recognition.</strong> If you choose On-device in Settings, or when you are offline, AI is off or Whisper is unavailable, ActNote uses your device's own speech-recognition service instead and does not send the audio anywhere itself. Your device's speech service (for example, Google's) may process audio under its own terms.</p>
 
       <h2>Backups</h2>
       <p>If Android backup is turned on for your Google account, Android may include ActNote's data in that backup so it can be restored on a new phone. That backup is stored by Google under your account, not by the developer. An AI key you enter in Settings is never included.</p>
