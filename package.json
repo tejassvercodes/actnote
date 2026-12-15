@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check:release": "node scripts/check-release.cjs",
     "android:sync": "vite build && cap sync android",
-    "android:apk": "tsc --noEmit && vite build && cap sync android && cd android && gradlew assembleDebug",
-    "release": "tsc --noEmit && vite build --mode production && node scripts/check-release.cjs && cap sync android && cd android && gradlew bundleRelease",
+    "android:apk": "tsc --noEmit && vite build && cap sync android && node scripts/gradle.cjs assembleDebug",
+    "release": "tsc --noEmit && vite build --mode production && node scripts/check-release.cjs && cap sync android && node scripts/gradle.cjs bundleRelease",
     "android:bundle": "npm run release",
     "assets": "node assets/render.cjs && capacitor-assets generate --android --iconBackgroundColor #0b1533 --iconBackgroundColorDark #0b1533 --splashBackgroundColor #0b1533 --splashBackgroundColorDark #0b1533"
   },
