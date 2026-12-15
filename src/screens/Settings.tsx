@@ -7,7 +7,8 @@ import { isNative, notificationsAllowed, requestNotifications } from '../lib/nat
 import { formatTime } from '../lib/dates'
 import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
 import { PriorityQuiz } from '../components/PriorityQuiz'
-import { profileSummary } from '../lib/profile'
+import { AREA_LABEL, LIFE_AREAS, profileSummary } from '../lib/profile'
+import { learnedValue } from '../lib/priorityLearning'
 
 
 function Row({ icon, label, sub, below, children }: { icon: string; label: string; sub?: string; /** Extra control on its own line under the label, so it can never collide with the switch. */ below?: ReactNode; children?: ReactNode }) {
@@ -78,6 +79,11 @@ export function PrivacyText() {
 
 export default function SettingsScreen({ state }: { state: AppState }) {
   const s = state.settings
+  // Areas the app has learned to push up or down from this person's own moves.
+  const learnedAreas = LIFE_AREAS.map((area) => ({ area, v: learnedValue(state.learning, area) }))
+    .filter((x) => Math.abs(x.v) >= 0.2)
+    .sort((x, y) => Math.abs(y.v) - Math.abs(x.v))
+    .map((x) => `${AREA_LABEL[x.area].label} ${x.v > 0 ? '↑' : '↓'}`)
   const set = (patch: Partial<Settings>) => actions.updateSettings(patch)
 
   const [sheet, setSheet] = useState<null | 'ai' | 'privacy' | 'import' | 'reset' | 'delete' | 'priorities'>(null)
@@ -145,10 +151,24 @@ export default function SettingsScreen({ state }: { state: AppState }) {
 
         <Group title="Your priorities">
           <button className="block w-full text-left" onClick={() => setSheet('priorities')}>
-            <Row icon="target" label={s.profile ? profileSummary(s.profile) : 'Tell ActNote what matters to you'} sub={s.profile ? 'Tasks in these areas move up your list. Tap to change.' : 'Five quick taps, and your tasks are ranked for you, not for everyone.'}>
+            <Row icon="target" label={s.profile ? profileSummary(s.profile) : 'Tell ActNote what matters to you'} sub={s.profile ? 'Tasks in these areas move up your list. Tap to change.' : 'Four quick taps, and your tasks are ranked for you, not for everyone.'}>
               <Icon name="arrow" size={18} className="text-dim" />
             </Row>
           </button>
+          {learnedAreas.length > 0 && (
+            <Row icon="refresh" label="Learned from your moves" sub={`${learnedAreas.join(' · ')}. ActNote adjusts as you move tasks between sections.`}>
+              <Btn
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  actions.resetLearning()
+                  toast('Forgot what was learned. Your answers stay.', 'success')
+                }}
+              >
+                Reset
+              </Btn>
+            </Row>
+          )}
         </Group>
 
         <Group title="Your rhythm">

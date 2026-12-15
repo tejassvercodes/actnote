@@ -2,7 +2,9 @@ import { clearAllStorage, persist } from './storage'
 import { useSyncExternalStore } from 'react'
 import { addDays, logicalKey, now } from './dates'
 import { computeStreak, isActiveDay } from './insights'
-import { sanitizeProfile, type PriorityProfile } from './profile'
+import { LIFE_AREAS, sanitizeProfile, type LifeArea, type PriorityProfile } from './profile'
+import { areaFromText } from './priority'
+import { recordMove, sanitizeLearning, type Learning } from './priorityLearning'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -22,6 +24,10 @@ export interface Task {
   /** A time cue from the user: "9 AM", "morning", "due Fri". */
   when?: string
   focusMinutes?: number
+  /** The area of life it belongs to; used to learn from the user's moves. */
+  area?: LifeArea
+  /** A few words on why it is High ("Due today · Studies is your #1"). */
+  why?: string
 }
 
 export interface DayRecord {
@@ -82,6 +88,8 @@ export interface AppState {
   onboarded: boolean
   settings: Settings
   coach?: { text: string; week: string }
+  /** Learned from the user's own moves; never sent anywhere. */
+  learning?: Learning
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -178,6 +186,15 @@ function ensureDay(state: AppState, date: string): DayRecord {
   return state.days[date]
 }
 
+const SECTION_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 }
+
+/** Moving a task to another section by hand: learn from its area, and say why it is now High. */
+function learnFromMove(d: AppState, t: Task, to: Priority) {
+  const area = t.area ?? areaFromText(t.text)
+  if (area) d.learning = recordMove(d.learning, area, SECTION_RANK[to] < SECTION_RANK[t.priority] ? 1 : -1)
+  t.why = to === 'high' ? 'You moved this to High' : undefined
+}
+
 function sanitizeTask(raw: any): Task | null {
   if (!raw || typeof raw.text !== 'string' || !raw.text.trim()) return null
   return {
@@ -192,6 +209,8 @@ function sanitizeTask(raw: any): Task | null {
     note: typeof raw.note === 'string' ? raw.note : typeof raw.description === 'string' ? raw.description : undefined,
     when: typeof raw.when === 'string' && raw.when.trim() ? raw.when.trim().slice(0, 24) : undefined,
     focusMinutes: Number(raw.focusMinutes) || undefined,
+    area: LIFE_AREAS.includes(raw.area) ? raw.area : undefined,
+    why: typeof raw.why === 'string' && raw.why.trim() ? raw.why.trim().slice(0, 60) : undefined,
   }
 }
 
@@ -241,6 +260,7 @@ function sanitizeState(raw: any): AppState {
       return s
     })(),
     coach: raw.coach && typeof raw.coach.text === 'string' ? raw.coach : undefined,
+    learning: sanitizeLearning(raw.learning),
   }
 }
 
@@ -397,7 +417,7 @@ export const actions = {
   addTask(date: string, text: string, priority: Priority, minutes: number) {
     update((d) => {
       const day = ensureDay(d, date)
-      day.tasks.push({ id: uid(), text: text.trim().slice(0, 200), priority, minutes, done: false, source: 'manual', carried: 0 })
+      day.tasks.push({ id: uid(), text: text.trim().slice(0, 200), priority, minutes, done: false, source: 'manual', carried: 0, area: areaFromText(text) })
       day.completedAt = undefined
     })
   },
@@ -420,7 +440,9 @@ export const actions = {
   updateTask(date: string, id: string, patch: Partial<Pick<Task, 'text' | 'priority' | 'minutes'>>) {
     update((d) => {
       const t = ensureDay(d, date).tasks.find((x) => x.id === id)
-      if (t) Object.assign(t, patch)
+      if (!t) return
+      if (patch.priority && patch.priority !== t.priority) learnFromMove(d, t, patch.priority)
+      Object.assign(t, patch)
     })
   },
 
@@ -451,6 +473,7 @@ export const actions = {
       for (const item of items) {
         const t = byId.get(item.id)
         if (!t || t.done) continue
+        if (item.priority !== t.priority) learnFromMove(d, t, item.priority)
         t.priority = item.priority
         ordered.push(t)
       }
@@ -477,7 +500,17 @@ export const actions = {
       const day = ensureDay(d, targetDate)
       // Tasks already on that day (added by hand or moved there) are always kept.
       const existing = new Set(day.tasks.map((t) => t.text.toLowerCase()))
-      day.tasks.push(...payload.tasks.filter((t) => !existing.has(t.text.toLowerCase())))
+      const added = payload.tasks.filter((t) => !existing.has(t.text.toLowerCase()))
+      // Automatic choices never make more than two High tasks in a day; the user's own choices stand.
+      let highs = day.tasks.filter((t) => !t.done && t.priority === 'high').length
+      for (const t of added) {
+        if (t.priority !== 'high') continue
+        if (highs >= 2) {
+          t.priority = 'medium'
+          t.why = undefined
+        } else highs++
+      }
+      day.tasks.push(...added)
       if (merge) {
         day.thought = [day.thought, payload.thought].filter(Boolean).join('\n')
         day.letGo = [...(day.letGo ?? []), ...(payload.letGo ?? [])].slice(0, 6)
@@ -559,6 +592,13 @@ export const actions = {
   setCoach(text: string, week: string) {
     update((d) => {
       d.coach = { text, week }
+    })
+  },
+
+  /** Forget what was learned from moves; the quiz answers stay. */
+  resetLearning() {
+    update((d) => {
+      d.learning = {}
     })
   },
 

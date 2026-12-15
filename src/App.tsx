@@ -169,7 +169,7 @@ export default function App() {
         {/* People who onboarded before the priority questions existed are asked once. */}
         {state.onboarded && !showSeal && !state.settings.profile && !state.settings.profileAsked && (
           <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
-            <p className="mb-4 text-[14px] leading-relaxed text-dim">New: ActNote can rank your tasks by what matters to you. Five quick taps.</p>
+            <p className="mb-4 text-[14px] leading-relaxed text-dim">New: ActNote can rank your tasks by what matters to you. Four quick taps.</p>
             <PriorityQuiz onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profileAsked: true })} skipLabel="Later" />
           </div>
         )}

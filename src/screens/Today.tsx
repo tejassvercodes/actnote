@@ -30,6 +30,8 @@ function TaskRow({ task, onToggle, onOpen, handle, landing }: { task: Task; onTo
           {task.when && <span className="font-semibold text-ink">{task.when}</span>}
           {task.carried > 0 && <span className="rounded-md bg-bad-soft px-1.5 py-0.5 font-semibold text-bad">pushed {task.carried}×</span>}
         </p>
+        {/* Why it is High, in a few words. Shown only while it sits in High and isn't done. */}
+        {task.why && task.priority === 'high' && !task.done && !landing && <p className="mt-1 truncate text-[11.5px] font-medium text-p-high/90">{task.why}</p>}
       </button>
       {handle && (
         <button {...handle} className={`${handle.className} flex w-10 shrink-0 items-center justify-center text-dim`}>

@@ -5,6 +5,15 @@ import type { PlanContext } from '../ai/types'
 export type { PlanContext }
 
 const CALENDAR_DAYS = 14
+/** Flexible work is planned up to this hour when planning the same day. */
+const DAY_ENDS_AT_HOUR = 22
+
+/** Minutes from now until the end of the planning day (10 PM), never below zero. */
+function minutesLeft(time: Date): number {
+  const end = new Date(time)
+  end.setHours(DAY_ENDS_AT_HOUR, 0, 0, 0)
+  return Math.max(0, Math.round((end.getTime() - time.getTime()) / 60000))
+}
 
 export function buildPlanContext(state: AppState, targetDate: string, capturedOn: string, time: Date): PlanContext {
   const label = (key: string) => fromKey(key).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'short' })
@@ -45,8 +54,8 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
     existing,
     pending: pending.slice(0, 10),
     capacity,
-    person: state.settings.profile
-      ? { role: state.settings.profile.role, focus: state.settings.profile.focus, hurts: state.settings.profile.hurts, dayStyle: state.settings.profile.dayStyle, dailyHours: state.settings.profile.dailyHours }
-      : null,
+    // Only the chosen areas, sorted so their rank never leaves the phone.
+    person: state.settings.profile ? { focus: [...state.settings.profile.focus].sort() } : null,
+    minutesLeftToday: targetDate === capturedOn ? minutesLeft(time) : undefined,
   }
 }

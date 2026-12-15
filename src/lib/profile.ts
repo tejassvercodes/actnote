@@ -1,21 +1,22 @@
-// What matters to this person: five tap-to-answer questions asked at the start,
-// and the profile they produce. The planner uses it to rank tasks for this
-// person instead of for everyone (src/lib/priority.ts), and the AI is told about
-// it so it can judge stakes the way they would (src/ai/prompts.ts).
+// What matters to this person: four tap-to-answer questions asked at the start,
+// and the profile they produce. Ranking uses it on the phone (src/lib/priority.ts);
+// the AI only sees the chosen areas, unordered, to understand vocabulary, so a
+// preference is never counted twice (once by the model, once by the code).
 
-export type Role = 'student' | 'working' | 'both' | 'own' | 'other'
 export type LifeArea = 'study' | 'work' | 'business' | 'health' | 'family' | 'social' | 'money' | 'learning' | 'creative' | 'home'
-export type Hurts = 'deadlines' | 'people' | 'goals' | 'health'
+export type Regret = 'deadlines' | 'people' | 'goals' | 'health'
 export type DayStyle = 'hardest' | 'quick' | 'due'
+export type PlanHours = 1 | 2 | 4 | 6
 
 export interface PriorityProfile {
-  role: Role
   /** 1–3 areas, most important first. */
   focus: LifeArea[]
-  hurts: Hurts
+  /** 1–2 things they would most regret missing, biggest first. */
+  regrets: Regret[]
+  /** How to break a close call between two tasks. */
   dayStyle: DayStyle
-  /** Hours of focused work on a usual day. */
-  dailyHours: 2 | 4 | 6
+  /** Hours they can usually plan in a day, appointments included. */
+  dailyHours: PlanHours
   updatedAt: number
 }
 
@@ -40,68 +41,73 @@ export interface Choice<T extends string | number> {
   label: string
 }
 
+export interface Question<T extends string | number> {
+  title: string
+  hint: string
+  choices: Choice<T>[]
+  /** Pick up to this many, ranked by tap order. Absent for single-choice questions. */
+  pickUpTo?: number
+}
+
 export const QUESTIONS = {
-  role: {
-    title: 'What fills most of your days?',
-    hint: 'So the plan speaks your language.',
-    choices: [
-      { value: 'student', emoji: '🎓', label: 'Studying' },
-      { value: 'working', emoji: '💼', label: 'Working a job' },
-      { value: 'both', emoji: '⚖️', label: 'Studying and working' },
-      { value: 'own', emoji: '🚀', label: 'Running my own thing' },
-      { value: 'other', emoji: '🌱', label: 'Something else' },
-    ] as Choice<Role>[],
-  },
   focus: {
-    title: 'What matters most to you right now?',
+    title: 'What matters most to you this month?',
     hint: 'Pick up to 3, most important first. Tasks in these areas move up your list.',
-    choices: LIFE_AREAS.map((a) => ({ value: a, ...AREA_LABEL[a] })) as Choice<LifeArea>[],
-  },
-  hurts: {
-    title: 'What would bother you most to drop?',
-    hint: 'This decides what ActNote protects when your day is too full.',
+    pickUpTo: 3,
+    choices: LIFE_AREAS.map((a) => ({ value: a, ...AREA_LABEL[a] })),
+  } as Question<LifeArea>,
+  regrets: {
+    title: 'What would you most regret missing?',
+    hint: 'Pick 1 or 2, biggest first. ActNote protects these when your day is too full.',
+    pickUpTo: 2,
     choices: [
-      { value: 'deadlines', emoji: '⏰', label: 'Missing a deadline' },
-      { value: 'people', emoji: '🙋', label: 'Letting someone down' },
-      { value: 'goals', emoji: '🎯', label: 'Falling behind on my goals' },
-      { value: 'health', emoji: '🌿', label: 'Skipping self-care' },
-    ] as Choice<Hurts>[],
-  },
+      { value: 'deadlines', emoji: '⏰', label: 'A deadline' },
+      { value: 'people', emoji: '🤝', label: 'A promise to someone' },
+      { value: 'goals', emoji: '🎯', label: 'Progress on a goal' },
+      { value: 'health', emoji: '🌿', label: 'Self-care' },
+    ],
+  } as Question<Regret>,
   dayStyle: {
-    title: 'How do you like to start your day?',
-    hint: 'Sets the order of tasks inside each section.',
+    title: 'When two tasks matter about as much, which do you do first?',
+    hint: 'Sets the order inside each section, and which task leads your day.',
     choices: [
-      { value: 'hardest', emoji: '🐸', label: 'Hardest, most important thing first' },
-      { value: 'quick', emoji: '⚡', label: 'A few quick wins first' },
-      { value: 'due', emoji: '📅', label: 'Whatever is due soonest' },
-    ] as Choice<DayStyle>[],
-  },
+      { value: 'hardest', emoji: '🐸', label: 'The one with bigger impact' },
+      { value: 'quick', emoji: '⚡', label: 'The shorter one' },
+      { value: 'due', emoji: '📅', label: 'The one due sooner' },
+    ],
+  } as Question<DayStyle>,
   dailyHours: {
-    title: 'How much focused time do you usually have in a day?',
-    hint: 'ActNote keeps your plan to what fits. It learns your real pace as you go.',
+    title: 'How much time can you usually plan in a day, appointments included?',
+    hint: 'ActNote keeps your plan to what fits, and learns your real pace as you go.',
     choices: [
+      { value: 1, emoji: '🌙', label: 'About 1 hour' },
       { value: 2, emoji: '🌤️', label: 'About 2 hours' },
       { value: 4, emoji: '☀️', label: 'About 4 hours' },
       { value: 6, emoji: '🔥', label: '6 hours or more' },
-    ] as Choice<2 | 4 | 6>[],
-  },
-} as const
+    ],
+  } as Question<PlanHours>,
+}
 
-export const QUESTION_ORDER = ['role', 'focus', 'hurts', 'dayStyle', 'dailyHours'] as const
+export const QUESTION_ORDER = ['focus', 'regrets', 'dayStyle', 'dailyHours'] as const
 export type QuestionKey = (typeof QUESTION_ORDER)[number]
 
+const REGRETS: Regret[] = ['deadlines', 'people', 'goals', 'health']
 const oneOf = <T,>(v: unknown, allowed: readonly T[]): T | undefined => (allowed.includes(v as T) ? (v as T) : undefined)
+const uniqueOf = <T,>(v: unknown, allowed: readonly T[], max: number): T[] => (Array.isArray(v) ? [...new Set(v.filter((x) => allowed.includes(x as T)) as T[])].slice(0, max) : [])
 
-/** A saved profile, checked field by field; undefined if it isn't usable. */
+/**
+ * A saved profile, checked field by field; undefined if it isn't usable.
+ * Profiles from the first version (one "hurts" answer, a "role", focused hours 2/4/6)
+ * are read as one regret, no role, and the same number of plannable hours.
+ */
 export function sanitizeProfile(raw: any): PriorityProfile | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const role = oneOf(raw.role, ['student', 'working', 'both', 'own', 'other'] as const)
-  const focus = Array.isArray(raw.focus) ? (raw.focus.filter((a: unknown) => LIFE_AREAS.includes(a as LifeArea)) as LifeArea[]).slice(0, 3) : []
-  const hurts = oneOf(raw.hurts, ['deadlines', 'people', 'goals', 'health'] as const)
+  const focus = uniqueOf<LifeArea>(raw.focus, LIFE_AREAS, 3)
+  const regrets = Array.isArray(raw.regrets) ? uniqueOf<Regret>(raw.regrets, REGRETS, 2) : uniqueOf<Regret>([raw.hurts], REGRETS, 1)
   const dayStyle = oneOf(raw.dayStyle, ['hardest', 'quick', 'due'] as const)
-  const dailyHours = oneOf(Number(raw.dailyHours), [2, 4, 6] as const)
-  if (!role || !focus.length || !hurts || !dayStyle || !dailyHours) return undefined
-  return { role, focus, hurts, dayStyle, dailyHours, updatedAt: Number(raw.updatedAt) || Date.now() }
+  const dailyHours = oneOf(Number(raw.dailyHours), [1, 2, 4, 6] as const)
+  if (!focus.length || !regrets.length || !dayStyle || !dailyHours) return undefined
+  return { focus, regrets, dayStyle, dailyHours, updatedAt: Number(raw.updatedAt) || Date.now() }
 }
 
 /** One line for Settings: "Studies · Health · Family". */

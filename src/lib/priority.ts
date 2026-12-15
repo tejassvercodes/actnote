@@ -1,40 +1,38 @@
 // How ActNote decides High / Medium / Low, for this particular person.
 //
-// The AI reports facts about each task (what skipping it costs, when it is due,
-// whether someone is waiting, which area of life it belongs to). This file turns
-// those facts into a score and the score into a section, the same way every time,
-// weighted by what the person told us matters to them (src/lib/profile.ts).
+// The AI reports facts about each task, judged neutrally: what skipping it costs,
+// when it is due, whether someone is waiting, which area of life it belongs to.
+// This file adds the person's own preferences exactly once (from the quiz and from
+// how they correct the app), then turns the result into sections, packs the day to
+// the time they have, picks the one thing and explains each High in a few words.
 //
-//   score = stakes (high 4, medium 2, low 0)
-//         + urgency (due on the plan day 3, next day 2, within 3 days 1)
-//         + someone waiting 1 + the user stressed it 2 + pushed twice already 1
-//         + their #1 area 2, their #2 or #3 area 1
-//         + what they said hurts most to drop:
-//             deadlines  +1 when due today or tomorrow
-//             people     +1 more when someone is waiting
-//             goals      +1 more in their chosen areas
-//             self-care  +1 for health
+//   score = stakes      high 4 · medium 2 · low 0
+//         + urgency     due on the plan day 3 · next day 2 · within 3 days 1   (not for appointments)
+//         + someone waiting 1 · the user stressed it 2 · pushed twice already 1
+//         + area        quiz #1 area 2 · #2 or #3 area 1, plus what they learned (±1), kept within −1…3
+//         + regret      their biggest regret matching this task 1, their second 0.5
 //
-//   High    the top task if it matters (score ≥ 4), plus a second one only if it is also pressing (score ≥ 7)
-//   Medium  score ≥ 2, and every fixed-time appointment
-//   Low     the rest, and anything optional ("maybe", "if I have time")
+//   eligible for High   not optional, and stakes ≥ medium, or due within a day, or stressed, or someone waiting
+//   High                the first eligible task scoring ≥ 4; a second only if eligible, not an appointment, and ≥ 7
+//   Medium              appointments, and the rest scoring ≥ 2 or due today, if they fit the day
+//   Low                 the rest, everything optional, and what does not fit
 //
-// Inside each section the order follows how they like to start the day: most
-// important first, quick wins first, or soonest deadline first.
+// The one thing comes from the strongest section; a task due today wins it, and
+// among close calls (within 1 point) the person's day style decides.
 
 import type { Priority, Task } from './store'
-import { LIFE_AREAS, type LifeArea, type PriorityProfile } from './profile'
+import { AREA_LABEL, LIFE_AREAS, type LifeArea, type PriorityProfile, type Regret } from './profile'
 
 export interface Signals {
-  /** Days from the plan day to the deadline; 0 = must happen on the plan day; null = no deadline. */
+  /** Days from the plan day to the deadline; 0 = must happen on the plan day; negative = overdue; null = none. */
   dueIn: number | null
-  /** What skipping it costs. */
+  /** What skipping it costs, judged without anyone's preferences. */
   stakes: 'high' | 'medium' | 'low'
-  /** Someone is waiting on it, or it affects other people. */
+  /** Someone is waiting on it, depends on it, or was promised it. */
   others: boolean
-  /** The user emphasised it (must, urgent, seriously, capitals). */
+  /** The user emphasised it (must, urgent, zaroor, !!). */
   stressed: boolean
-  /** An appointment at a set time: it happens anyway, so it is never pushed down for being too much. */
+  /** An appointment at a set time: it happens anyway, so it is never pushed out of the day. */
   fixedTime: boolean
   /** An idea or a "maybe". */
   optional: boolean
@@ -47,134 +45,249 @@ export interface Signals {
 }
 
 /** The parts of the profile that change ranking. */
-export type RankingProfile = Pick<PriorityProfile, 'focus' | 'hurts' | 'dayStyle'>
+export type RankingProfile = Pick<PriorityProfile, 'focus' | 'regrets' | 'dayStyle'>
+
+export interface DayOptions {
+  profile?: RankingProfile
+  /** What the person has taught the app about each area by moving tasks (−1…1). */
+  learned?: (area: LifeArea) => number
+  /** Minutes the day can hold. Undefined means no packing. */
+  budget?: number
+}
 
 const STAKES = { high: 4, medium: 2, low: 0 } as const
-/** The top task is High only if it actually matters; a day of small things has no High. */
+const FOCUS_POINTS = [2, 1, 1]
 const ONE_HIGH_MIN = 4
 const SECOND_HIGH_MIN = 7
 const MEDIUM_MIN = 2
 
-export function scoreOf(s: Signals, profile?: RankingProfile): number {
-  if (s.optional) return s.stressed ? 1 : 0
-  let score = STAKES[s.stakes]
-  const dated = s.dueIn !== null && !s.fixedTime
-  // A fixed-time appointment isn't more urgent for being today: it happens at its time anyway.
-  if (dated) score += s.dueIn! <= 0 ? 3 : s.dueIn === 1 ? 2 : s.dueIn! <= 3 ? 1 : 0
-  if (s.others) score += 1
-  if (s.stressed) score += 2
-  if (s.pushed >= 2) score += 1
+const urgencyOf = (s: Signals) => (s.fixedTime || s.dueIn === null ? 0 : s.dueIn <= 0 ? 3 : s.dueIn === 1 ? 2 : s.dueIn <= 3 ? 1 : 0)
 
-  if (profile) {
-    const rank = s.area ? profile.focus.indexOf(s.area) : -1
-    if (rank === 0) score += 2
-    else if (rank > 0) score += 1
-    if (profile.hurts === 'deadlines' && dated && s.dueIn! <= 1) score += 1
-    if (profile.hurts === 'people' && s.others) score += 1
-    if (profile.hurts === 'goals' && rank >= 0) score += 1
-    if (profile.hurts === 'health' && s.area === 'health') score += 1
-  }
-  return score
+/** Which of the person's regrets this task touches (1 = yes). */
+function regretMatch(r: Regret, s: Signals, profile: RankingProfile): boolean {
+  if (r === 'deadlines') return urgencyOf(s) >= 2
+  if (r === 'people') return s.others
+  if (r === 'goals') return Boolean(s.area && profile.focus.includes(s.area))
+  return s.area === 'health'
 }
 
-export interface Ranked {
+export interface Score {
+  total: number
+  areaPoints: number
+  regretPoints: number
+  learnedPoints: number
+}
+
+export function scoreOf(s: Signals, opts: Pick<DayOptions, 'profile' | 'learned'> = {}): Score {
+  if (s.optional) return { total: s.stressed ? 1 : 0, areaPoints: 0, regretPoints: 0, learnedPoints: 0 }
+  let total = STAKES[s.stakes] + urgencyOf(s)
+  if (s.others) total += 1
+  if (s.stressed) total += 2
+  if (s.pushed >= 2) total += 1
+
+  const { profile, learned } = opts
+  let areaPoints = 0
+  let learnedPoints = 0
+  if (s.area) {
+    const rank = profile ? profile.focus.indexOf(s.area) : -1
+    const base = rank >= 0 ? FOCUS_POINTS[rank] : 0
+    learnedPoints = learned?.(s.area) ?? 0
+    areaPoints = Math.min(3, Math.max(-1, base + learnedPoints))
+  }
+  let regretPoints = 0
+  if (profile) profile.regrets.forEach((r, i) => regretMatch(r, s, profile) && (regretPoints = Math.max(regretPoints, i === 0 ? 1 : 0.5)))
+  return { total: total + areaPoints + regretPoints, areaPoints, regretPoints, learnedPoints }
+}
+
+const eligibleForHigh = (s: Signals) => !s.optional && (STAKES[s.stakes] >= 2 || urgencyOf(s) >= 2 || s.stressed || s.others)
+
+interface Row {
   task: Task
   signals: Signals
-  score: number
+  score: Score
+  index: number
+}
+
+export interface DayPlan {
+  /** In display order: High, Medium, Low. */
+  tasks: Task[]
+  oneThingId?: string
+  scores: Map<string, number>
+  /** A short reason for each High ("Due today · Studies is your #1"). */
+  why: Map<string, string>
+  /** Medium tasks moved to Low because the day was full. */
+  demoted: number
+  /** Minutes of work the plan holds, and of protected work (High and appointments). */
+  total: number
+  protectedMinutes: number
 }
 
 /**
- * Sets each task's priority and returns the tasks in the order they should appear:
- * High first, then Medium, then Low, ordered within each the way the person likes.
- * `preferredOne` (the model's "one thing") wins the top spot only if it ties for the
- * highest score; otherwise the highest score does.
+ * Sets each task's priority, packs the day, picks the one thing and orders the list.
+ * The same function runs for AI plans and for the offline planner, so equal facts
+ * always give equal sections.
  */
-export function prioritise(items: { task: Task; signals: Signals }[], preferredOne?: string, profile?: RankingProfile): { tasks: Task[]; oneThingId?: string; scores: Map<string, number> } {
-  const ranked: Ranked[] = items.map(({ task, signals }) => ({ task, signals, score: scoreOf(signals, profile) }))
-  // Equal scores: the sooner deadline first, then the order the user said them in.
-  const due = (r: Ranked) => r.signals.dueIn ?? 99
-  const byScore = ranked.map((r, i) => ({ r, i })).sort((a, b) => b.r.score - a.r.score || due(a.r) - due(b.r) || a.i - b.i).map((x) => x.r)
-  const candidates = byScore.filter((r) => !r.signals.optional)
+export function planDay(items: { task: Task; signals: Signals }[], opts: DayOptions = {}): DayPlan {
+  const rows: Row[] = items.map(({ task, signals }, index) => ({ task, signals, score: scoreOf(signals, opts), index }))
+  const due = (r: Row) => (r.signals.fixedTime ? 99 : (r.signals.dueIn ?? 99))
+  const base = (a: Row, b: Row) => b.score.total - a.score.total || due(a) - due(b) || a.index - b.index
+  rows.sort(base)
 
-  let one = candidates[0]
-  const preferred = candidates.slice(0, 2).find((r) => r.task.id === preferredOne)
-  // The model's pick only breaks a tie: what the person told us outranks its general judgement.
-  if (preferred && preferred.score >= (candidates[0]?.score ?? 0)) one = preferred
+  // High: the strongest eligible task if it matters, and at most one more that is just as pressing.
+  const high: Row[] = []
+  const first = rows.find((r) => eligibleForHigh(r.signals) && r.score.total >= ONE_HIGH_MIN)
+  if (first) high.push(first)
+  const second = rows.find((r) => r !== first && eligibleForHigh(r.signals) && !r.signals.fixedTime && r.score.total >= SECOND_HIGH_MIN)
+  if (first && second) high.push(second)
 
-  let highs = 0
-  for (const r of [...(one ? [one] : []), ...byScore.filter((x) => x !== one)]) {
+  // Pack the day: High tasks and appointments always stay; Medium tasks fill what is left,
+  // most pressing first, and a big one that does not fit never drags the small ones down.
+  const protectedMinutes = rows.filter((r) => high.includes(r) || r.signals.fixedTime).reduce((n, r) => n + r.task.minutes, 0)
+  let left = opts.budget === undefined ? Infinity : opts.budget - protectedMinutes
+  let demoted = 0
+  for (const r of rows) {
     let p: Priority
-    if (r.signals.optional) p = 'low'
-    else if (r === one && r.score >= ONE_HIGH_MIN) p = 'high'
-    else if (highs < 2 && r.score >= SECOND_HIGH_MIN && !r.signals.fixedTime) p = 'high'
-    else if (r.score >= MEDIUM_MIN || r.signals.fixedTime) p = 'medium'
-    else p = 'low'
-    if (p === 'high') highs++
+    if (high.includes(r)) p = 'high'
+    else if (r.signals.optional) p = 'low'
+    else if (r.signals.fixedTime) p = 'medium'
+    else if (r.score.total >= MEDIUM_MIN || urgencyOf(r.signals) === 3) {
+      if (r.task.minutes <= left) {
+        left -= r.task.minutes
+        p = 'medium'
+      } else {
+        p = 'low'
+        demoted++
+      }
+    } else p = 'low'
     r.task.priority = p
   }
 
-  const ordered = orderWithinSections(byScore, one, profile?.dayStyle)
-  return { tasks: ordered.map((r) => r.task), oneThingId: one?.task.id, scores: new Map(ranked.map((r) => [r.task.id, r.score])) }
+  const one = chooseOne(rows, opts.profile?.dayStyle)
+  const style = opts.profile?.dayStyle
+  const within = (a: Row, b: Row) => (style === 'quick' ? a.task.minutes - b.task.minutes : style === 'due' ? due(a) - due(b) : 0) || base(a, b)
+  const rank = { high: 0, medium: 1, low: 2 } as const
+  const ordered = rows.slice().sort((a, b) => rank[a.task.priority] - rank[b.task.priority] || (a === one ? -1 : b === one ? 1 : within(a, b)))
+
+  const why = new Map<string, string>()
+  for (const r of rows) if (r.task.priority === 'high') why.set(r.task.id, whyLine(r, opts.profile))
+
+  return {
+    tasks: ordered.map((r) => r.task),
+    oneThingId: one?.task.id,
+    scores: new Map(rows.map((r) => [r.task.id, r.score.total])),
+    why,
+    demoted,
+    total: rows.reduce((n, r) => n + r.task.minutes, 0),
+    protectedMinutes,
+  }
 }
 
-/** High, Medium, Low; inside each, the person's preferred order. The one thing always leads its section. */
-function orderWithinSections(list: Ranked[], one: Ranked | undefined, style: RankingProfile['dayStyle'] | undefined): Ranked[] {
-  const rank = { high: 0, medium: 1, low: 2 } as const
-  const within = (a: Ranked, b: Ranked) => {
-    if (style === 'quick') return a.task.minutes - b.task.minutes || b.score - a.score
-    if (style === 'due') return (a.signals.dueIn ?? 99) - (b.signals.dueIn ?? 99) || b.score - a.score
-    return b.score - a.score
-  }
-  return list.slice().sort((a, b) => rank[a.task.priority] - rank[b.task.priority] || (a === one ? -1 : b === one ? 1 : within(a, b)))
+/** The task that leads the day and the morning message. */
+function chooseOne(rows: Row[], style: RankingProfile['dayStyle'] | undefined): Row | undefined {
+  const pool = (['high', 'medium', 'low'] as const).map((p) => rows.filter((r) => r.task.priority === p && !r.signals.optional)).find((xs) => xs.length) ?? []
+  if (!pool.length) return undefined
+  const urgent = pool.filter((r) => !r.signals.fixedTime && (r.signals.dueIn ?? 99) <= 0)
+  const options = urgent.length ? urgent : pool
+  const best = Math.max(...options.map((r) => r.score.total))
+  const close = options.filter((r) => r.score.total >= best - 1)
+  const key = (r: Row) => (style === 'quick' ? r.task.minutes : style === 'due' ? (r.signals.fixedTime ? 99 : (r.signals.dueIn ?? 99)) : 0)
+  return close.sort((a, b) => key(a) - key(b) || b.score.total - a.score.total || a.index - b.index)[0]
 }
+
+/** Up to two short reasons, at most 48 characters: a fact first, then what is personal. */
+function whyLine(r: Row, profile: RankingProfile | undefined): string {
+  const s = r.signals
+  const facts: string[] = []
+  if (s.dueIn !== null && !s.fixedTime) facts.push(s.dueIn < 0 ? 'Overdue' : s.dueIn === 0 ? 'Due today' : s.dueIn === 1 ? 'Due tomorrow' : r.task.when?.startsWith('due ') ? `Due ${r.task.when.slice(4)}` : `Due in ${s.dueIn} days`)
+  if (s.fixedTime) facts.push(r.task.when ? `At ${r.task.when}` : 'Set time')
+  if (s.others) facts.push('Someone is waiting')
+  if (s.stressed) facts.push('You stressed it')
+  if (s.pushed >= 2) facts.push(`Moved ${s.pushed} times`)
+  if (s.stakes === 'high') facts.push('Big cost if skipped')
+
+  const personal: string[] = []
+  if (s.area && profile) {
+    const rank = profile.focus.indexOf(s.area)
+    if (rank >= 0) personal.push(`${AREA_LABEL[s.area].label} is your #${rank + 1}`)
+  }
+  if (s.area && r.score.learnedPoints >= 0.5) personal.push(`You often move ${AREA_LABEL[s.area].label} up`)
+  if (profile && r.score.regretPoints > 0) {
+    const r0 = profile.regrets.find((x) => regretMatch(x, s, profile))
+    if (r0 === 'people' && !facts.includes('Someone is waiting')) personal.push('Promises matter to you')
+    if (r0 === 'health') personal.push('Self-care matters to you')
+  }
+
+  const parts = [facts[0], personal[0] ?? facts[1]].filter(Boolean) as string[]
+  if (!parts.length) parts.push('Top priority today')
+  const line = parts.join(' · ')
+  return line.length <= 48 ? line : parts[0]
+}
+
+// ─── Reading facts ───────────────────────────────────────────────────────────
 
 const AREA_WORDS: [LifeArea, RegExp][] = [
-  ['study', /\b(exam|test|quiz|assignment|homework|lecture|class|study|revise|revision|notes|semester|college|school|university|lab|thesis|syllabus|padhai)\b/],
-  ['work', /\b(boss|client|meeting|office|report|presentation|slides|deck|invoice|deadline|manager|colleague|standup|email|emails|job|interview|resume|cv|linkedin|internship)\b/],
-  ['business', /\b(startup|launch|customers?|sales|product|landing page|marketing|instagram|shop|store|orders?|pitch|investor)\b/],
-  ['health', /\b(gym|workout|run|running|walk|yoga|doctor|dentist|medicine|meds|sleep|diet|meditat|therapy|hospital|checkup|exercise)\b/],
-  ['family', /\b(mom|mum|mother|dad|father|mummy|papa|parents|sister|brother|grandma|grandpa|nani|dadi|family|kids?|son|daughter|wife|husband)\b/],
-  ['social', /\b(friend|friends|party|birthday|dinner with|lunch with|catch up|hang out|date)\b/],
-  ['money', /\b(pay|bill|bills|rent|bank|card|fees?|tax|loan|emi|budget|salary|refund|insurance|upi)\b/],
-  ['learning', /\b(course|tutorial|learn|practice|duolingo|coding|leetcode|book|read|reading)\b/],
-  ['creative', /\b(draw|paint|design|write|writing|blog|music|guitar|song|video|edit|photo|photos|craft)\b/],
-  ['home', /\b(clean|laundry|groceries|grocery|cook|dishes|tidy|repair|fix the|plumber|electricity|room|house|shopping)\b/],
+  ['study', /\b(exams?|test|quiz|assignments?|homework|lecture|class|study|revise|revision|notes|semester|college|school|university|lab|thesis|syllabus|padhai|padhna|pariksha|internal assessment)\b/],
+  ['work', /\b(boss|clients?|meeting|office|report|presentation|slides|deck|invoice|manager|colleague|standup|job|interview|resume|cv|linkedin|internship|daftar|naukri)\b/],
+  ['business', /\b(startup|launch|customers?|sales|product|landing page|marketing|instagram|shop|store|orders?|pitch|investors?|tender|dukaan|dhandha)\b/],
+  ['health', /\b(gym|workout|run|running|walk|yoga|doctor|dentist|medicine|meds|sleep|diet|meditat\w*|therapy|hospital|checkup|exercise|sehat|kasrat|self ?care)\b/],
+  ['family', /\b(mom|mum|mother|dad|father|mummy|papa|parents|sister|brother|bhai|didi|grandma|grandpa|nani|dadi|family|kids?|son|daughter|wife|husband|relatives?)\b/],
+  ['social', /\b(friends?|party|birthday|dinner with|lunch with|catch up|hang out|date|dost)\b/],
+  ['money', /\b(pay|bill|bills|rent|bank|card|fees?|tax|loan|emi|budget|salary|refund|insurance|upi|kiraya|kisht)\b/],
+  ['learning', /\b(course|tutorial|learn|practi[cs]e|duolingo|coding|leetcode|seekhna|chapter)\b/],
+  ['creative', /\b(draw|drawing|paint|painting|sketch\w*|design|blog|music|guitar|song|video|edit|photos?|craft|gaana)\b/],
+  ['home', /\b(clean|laundry|groceries|grocery|vegetables|cook|dishes|tidy|repair|plumber|electricity|fridge|bathroom|sweep|room|house|shopping|safai)\b/],
 ]
 
-/** The area of life a task most likely belongs to, from its words. */
+/** The area of life a task most likely belongs to, from its words (the most specific match wins). */
 export function areaFromText(text: string): LifeArea | undefined {
-  const t = text.toLowerCase()
-  return AREA_WORDS.find(([, re]) => re.test(t))?.[0]
+  const t = text.toLowerCase().normalize('NFKC')
+  let best: { area: LifeArea; len: number; at: number } | undefined
+  for (const [area, re] of AREA_WORDS) {
+    const m = re.exec(t)
+    if (m && (!best || m[0].length > best.len || (m[0].length === best.len && m.index < best.at))) best = { area, len: m[0].length, at: m.index }
+  }
+  return best?.area
 }
 
 /** Facts guessed from the words alone, for the on-device planner and for answers missing them. */
 export function signalsFromText(text: string, pushed = 0): Signals {
   const t = text.toLowerCase()
-  const optional = /\b(maybe|if (?:i (?:have|get) )?time|someday|eventually|might|could try|would be nice)\b/.test(t)
-  const stressed = /\b(must|urgent|asap|seriously|important|last date|deadline|don'?t forget|zaroor|pakka)\b|!!/.test(t) || /\b[A-Z]{3,}\b/.test(text)
-  const high = /\b(exam|test|submit|deadline|interview|pay|bill|rent|fee|fees|tax|doctor|hospital|medicine|boss|client|visa|passport|form|application)\b/.test(t)
-  const low = /\b(tidy|clean|organi[sz]e|browse|watch|scroll|read a bit|check out)\b/.test(t)
-  const others = /\b(reply|send|email|call|text|message|meeting|team|boss|client|mom|mum|dad|mummy|papa|friend)\b/.test(t)
+  const optional = /\b(maybe|if (?:i (?:have|get) )?time|someday|eventually|might|could try|would be nice|shayad|time mila toh)\b/.test(t)
+  // Emphasis: real words, not acronyms like EMI or UPI.
+  const stressed = /\b(must|urgent|asap|seriously|important|last date|don'?t forget|zaroor|pakka)\b|!!/.test(t) || /\b(?!EMI\b|UPI\b|CV\b|PM\b|AM\b)[A-Z]{3,}\b/.test(text)
+  const high = /\b(exams?|test|submit|deadline|interview|rent|fees?|tax|visa|passport|application|tender|graded|or (?:i |we )?lose)\b/.test(t)
+  const low = /\b(tidy|organi[sz]e|browse|scroll|sort .* by colou?r|check out)\b/.test(t)
+  // Someone must actually be waiting; a name or a call alone is not enough.
+  const others = /\b(waiting|waits|depends on|promised|intezaar|wait kar)\b/.test(t)
   const fixedTime = /\b(appointment|dentist|doctor|meeting|interview|class|flight|train)\b/.test(t) && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b/.test(t)
-  const today = /\b(today|tonight|tomorrow|kal|aaj|by \d|before \d|\d{1,2}\s*(?:am|pm))\b/.test(t)
+  const today = /\b(today|tonight|aaj|by \d|before \d|\d{1,2}\s*(?:am|pm) (?:deadline|tak))\b/.test(t)
   return { dueIn: today ? 0 : null, stakes: high ? 'high' : low ? 'low' : 'medium', others, stressed, fixedTime, optional, pushed, area: areaFromText(text) }
 }
 
-/** Reads the model's facts for one task, filling gaps from the text. */
+/** Reads the model's facts for one task, filling gaps from the words. */
 export function signalsFromModel(raw: any, text: string, dueIn: number | null, pushed: number): Signals {
   const guess: Priority | undefined = ['high', 'medium', 'low'].includes(raw?.priority) ? raw.priority : undefined
   const fromText = signalsFromText(text, pushed)
-  const stakes = ['high', 'medium', 'low'].includes(raw?.stakes) ? raw.stakes : guess === 'high' ? 'high' : guess === 'low' ? 'low' : fromText.stakes
+  const stakes = ['high', 'medium', 'low'].includes(raw?.stakes) ? raw.stakes : fromText.stakes
   const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
   return {
     dueIn,
     stakes,
     others: bool(raw?.others, fromText.others),
-    stressed: bool(raw?.stressed, false),
+    stressed: bool(raw?.stressed, fromText.stressed),
     fixedTime: bool(raw?.fixedTime, fromText.fixedTime),
-    optional: bool(raw?.optional, guess === 'low' && fromText.optional),
+    optional: bool(raw?.optional, fromText.optional),
     pushed,
     area: LIFE_AREAS.includes(raw?.area) ? raw.area : fromText.area,
     guess,
   }
 }
+
+/** Priority for a task that sits alone on a later day (an appointment or a later commitment). */
+export function standalonePriority(s: Signals, opts: Pick<DayOptions, 'profile' | 'learned'> = {}): Priority {
+  if (s.optional) return 'low'
+  if (s.fixedTime) return 'medium'
+  const score = scoreOf(s, opts).total
+  return eligibleForHigh(s) && score >= SECOND_HIGH_MIN ? 'high' : score >= MEDIUM_MIN ? 'medium' : 'low'
+}
+

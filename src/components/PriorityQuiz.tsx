@@ -1,41 +1,47 @@
 import { useState } from 'react'
-import { QUESTION_ORDER, QUESTIONS, type Choice, type PriorityProfile, type QuestionKey } from '../lib/profile'
+import { QUESTION_ORDER, QUESTIONS, type PriorityProfile, type Question, type QuestionKey } from '../lib/profile'
 import { haptic } from '../lib/native'
 import { Btn, Icon } from './ui'
 
 type Answers = Partial<Omit<PriorityProfile, 'updatedAt'>>
 
 /**
- * The five "what matters to you" questions, one per screen, tap to answer.
- * Single-choice questions move on by themselves; the "pick up to 3" question
- * ranks areas in the order they are tapped.
+ * The four "what matters to you" questions, one per screen, tap to answer.
+ * Single-choice questions move on by themselves; "pick up to N" questions rank
+ * answers in the order they are tapped, and move on when the last slot is filled.
  */
 export function PriorityQuiz({ initial, onDone, onSkip, skipLabel = 'Skip for now' }: { initial?: PriorityProfile; onDone: (p: PriorityProfile) => void; onSkip?: () => void; skipLabel?: string }) {
   const [step, setStep] = useState(0)
   const [answers, setAnswers] = useState<Answers>(() => (initial ? { ...initial } : {}))
   const key: QuestionKey = QUESTION_ORDER[step]
-  const q = QUESTIONS[key]
+  const q = QUESTIONS[key] as Question<string | number>
   const last = step === QUESTION_ORDER.length - 1
+  const multi = q.pickUpTo ?? 0
+  const picked = (multi ? ((answers[key] as unknown[]) ?? []) : []) as (string | number)[]
 
-  const finish = (a: Answers) => onDone({ ...(a as Required<Answers>), updatedAt: Date.now() })
+  const next = (a: Answers) => {
+    if (last) onDone({ ...(a as Required<Answers>), updatedAt: Date.now() })
+    else setStep((s) => s + 1)
+  }
 
   const pick = (value: string | number) => {
     haptic()
-    const next = { ...answers, [key]: value } as Answers
-    setAnswers(next)
+    const updated = { ...answers, [key]: value } as Answers
+    setAnswers(updated)
     // Give the tap a beat to show before moving on.
-    setTimeout(() => (last ? finish(next) : setStep((s) => s + 1)), 180)
+    setTimeout(() => next(updated), 180)
   }
 
-  const toggleArea = (value: string) => {
+  const toggle = (value: string | number) => {
     haptic()
-    const current = answers.focus ?? []
-    const focus = current.includes(value as never) ? current.filter((x) => x !== value) : current.length < 3 ? [...current, value as never] : current
-    setAnswers({ ...answers, focus })
+    const list = picked.includes(value) ? picked.filter((x) => x !== value) : picked.length < multi ? [...picked, value] : picked
+    const updated = { ...answers, [key]: list } as Answers
+    setAnswers(updated)
+    if (list.length === multi && !picked.includes(value)) setTimeout(() => next(updated), 260)
   }
 
-  const isFocus = key === 'focus'
-  const chosen = (value: string | number) => (isFocus ? (answers.focus ?? []).indexOf(value as never) : answers[key] === value ? 0 : -1)
+  const rankOf = (value: string | number) => (multi ? picked.indexOf(value) : answers[key] === value ? 0 : -1)
+  const grid = q.choices.length > 6
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -63,33 +69,33 @@ export function PriorityQuiz({ initial, onDone, onSkip, skipLabel = 'Skip for no
         <p className="font-display text-[12px] font-bold uppercase tracking-[0.12em] text-accent">
           {step + 1} of {QUESTION_ORDER.length}
         </p>
-        <h2 className="mt-1.5 font-display text-[26px] font-extrabold leading-[1.12] tracking-tight text-ink">{q.title}</h2>
+        <h2 className="mt-1.5 font-display text-[25px] font-extrabold leading-[1.15] tracking-tight text-ink">{q.title}</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-dim">{q.hint}</p>
 
-        <div className={`scroll-area mt-5 min-h-0 flex-1 ${isFocus ? 'grid grid-cols-2 content-start gap-2.5' : 'flex flex-col gap-2.5'}`}>
-          {(q.choices as readonly Choice<string | number>[]).map((c) => {
-            const rank = chosen(c.value)
+        <div className={`scroll-area mt-5 min-h-0 flex-1 ${grid ? 'grid grid-cols-2 content-start gap-2.5' : 'flex flex-col gap-2.5'}`}>
+          {q.choices.map((c) => {
+            const rank = rankOf(c.value)
             const on = rank >= 0
             return (
               <button
                 key={String(c.value)}
-                onClick={() => (isFocus ? toggleArea(String(c.value)) : pick(c.value))}
+                onClick={() => (multi ? toggle(c.value) : pick(c.value))}
                 aria-pressed={on}
-                className={`press relative flex items-center gap-3 rounded-2xl border px-4 text-left transition-colors ${isFocus ? 'min-h-[64px] py-3' : 'min-h-[60px] py-3.5'} ${on ? 'border-accent bg-accent-soft' : 'glass-lite border-transparent'}`}
+                className={`press relative flex items-center gap-3 rounded-2xl border px-4 text-left transition-colors ${grid ? 'min-h-[60px] py-3' : 'min-h-[58px] py-3.5'} ${on ? 'border-accent bg-accent-soft' : 'glass-lite border-transparent'}`}
               >
                 <span className="text-[22px] leading-none" aria-hidden="true">
                   {c.emoji}
                 </span>
-                <span className={`min-w-0 flex-1 leading-snug ${isFocus ? 'text-[13.5px]' : 'text-[15px]'} ${on ? 'font-semibold text-ink' : 'text-ink'}`}>{c.label}</span>
-                {isFocus && on && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent font-display text-[12px] font-extrabold text-on-accent">{rank + 1}</span>}
+                <span className={`min-w-0 flex-1 leading-snug ${grid ? 'text-[14px]' : 'text-[15px]'} text-ink ${on ? 'font-semibold' : ''}`}>{c.label}</span>
+                {multi > 0 && on && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent font-display text-[12px] font-extrabold text-on-accent">{rank + 1}</span>}
               </button>
             )
           })}
         </div>
 
-        {isFocus && (
-          <Btn size="lg" full className="mt-4 shrink-0" disabled={!(answers.focus ?? []).length} onClick={() => setStep(step + 1)}>
-            {(answers.focus ?? []).length ? 'Next' : 'Pick at least one'} <Icon name="arrow" size={18} />
+        {multi > 0 && (
+          <Btn size="lg" full className="mt-4 shrink-0" disabled={!picked.length} onClick={() => next(answers)}>
+            {picked.length ? 'Continue' : 'Pick at least one'} <Icon name="arrow" size={18} />
           </Btn>
         )}
       </div>

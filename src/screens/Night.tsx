@@ -364,7 +364,7 @@ export default function NightScreen({ state, time, streak, onAddManual, onOpenPr
     setLoading(true)
     // With the lock off the mic is always there, so every new dump adds to what exists.
     const merge = planned && (adding || !lockOn)
-    const result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time))
+    const result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time), { profile: state.settings.profile, learning: state.learning })
     setLoading(false)
     // Only worries, nothing to do: say so instead of saving an empty plan.
     if (!result.tasks.length && !result.later.length) {

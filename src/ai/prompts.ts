@@ -20,13 +20,14 @@ export const AREA_NAMES: Record<string, string> = {
   home: 'home and errands',
 }
 
-const ROLE_NAMES: Record<PersonContext['role'], string> = { student: 'a student', working: 'working a job', both: 'studying and working', own: 'running their own thing', other: 'not a student or employee' }
-const HURTS_NAMES: Record<PersonContext['hurts'], string> = { deadlines: 'missing a deadline', people: 'letting someone down', goals: 'falling behind on their goals', health: 'skipping self-care' }
-
+/**
+ * The areas the person chose, unordered and for vocabulary only ("project" means
+ * schoolwork to one person and a client job to another). Their ranking, regrets and
+ * hours are applied by the app, never by the model, so nothing is counted twice.
+ */
 function describePerson(p: PersonContext | null | undefined): string {
-  if (!p) return 'ABOUT THIS PERSON: not told; judge stakes the usual way'
-  const focus = p.focus.map((a, i) => `${i + 1}. ${AREA_NAMES[a] ?? a}`).join(', ')
-  return `ABOUT THIS PERSON: ${ROLE_NAMES[p.role]}. What matters most to them right now, in order: ${focus}. What would bother them most to drop: ${HURTS_NAMES[p.hurts]}. Usual focused time: about ${p.dailyHours} hours a day.`
+  if (!p?.focus.length) return 'CONTEXT AREAS: unknown'
+  return `CONTEXT AREAS (vocabulary only): ${[...p.focus].sort().map((a) => AREA_NAMES[a] ?? a).join(', ')}`
 }
 
 /** Output size and thinking effort for each kind of request. */
@@ -65,15 +66,15 @@ TASK FIELDS
   Split things joined by "and" when they are separate actions. Merge duplicates.
   Leave times out of the text; they belong in "when".
 - FACTS FOR PRIORITY. The app ranks tasks from these facts, so report them carefully rather than deciding importance yourself:
-  - area: which part of their life it belongs to, one of "study", "work", "business", "health", "family", "social", "money", "learning", "creative", "home".
-  - stakes: what skipping it would cost THIS person. Read ABOUT THIS PERSON: something in an area they rank first, or of the kind they hate to drop, costs them more than it would cost someone else. A test is high stakes for a student; a family errand matters more to someone who puts family first.
+  - area: which part of their life it belongs to, one of "study", "work", "business", "health", "family", "social", "money", "learning", "creative", "home", or "" if unclear. Use CONTEXT AREAS only to understand an ambiguous word; never pick an area just because it is listed there.
+  - stakes: what skipping it would cost, judged on the consequence alone. Not on how much the person cares about that area, not on timing, emphasis or past pushes: the app adds all of those itself, so counting them here would count them twice.
     "high"   a real consequence: money, a grade or exam, a job or opportunity, health, something legal or official, or letting down someone who depends on it.
     "medium" a personal goal or a small cost: the gym, calling family, an errand that only gets harder if it waits.
     "low"    nothing much happens if it waits a few days.
   - dueDay: the English weekday name from CALENDAR of the deadline, or of the day it must happen ("Friday" for "due Friday", the plan day's own name for "by 5 PM", "tomorrow" said at night, or "aaj/kal"). "" if there is no deadline at all. Never guess one.
-  - others: true if someone is waiting on it or it affects other people (a reply, a form a teacher needs, a payment someone expects).
+  - others: true only when a person is waiting on it, depends on it, or was promised it ("she is waiting", "I promised", "intezaar kar rahi hain"). A name alone, or "call X", is not enough.
   - stressed: true only if the user emphasised it: must, urgent, seriously, important, last date, zaroor, capitals, "!!".
-  - fixedTime: true for an appointment or commitment at a set clock time (dentist at 11, class at 9).
+  - fixedTime: true only for a confirmed commitment at a set clock time (dentist at 11, class at 9). A "by 5 PM" deadline is not an appointment, and a tentative one ("maybe see the dentist") is optional, not fixed.
   - optional: true for ideas and "maybe", "if I have time", "should probably start someday".
   - priority: your own overall guess, "high" | "medium" | "low". The app uses it only if the facts above are missing.
 - minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
@@ -81,7 +82,7 @@ TASK FIELDS
 - note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
 - RELATIVE DAY WORDS are counted from NOW, not from the plan day. When planning tomorrow at night, "tomorrow", "kal" and "in the morning" all mean the PLAN DAY (index 0), and "day after tomorrow" or "parso" means index 1. When planning today, "today" and "aaj" mean index 0 and "tomorrow" or "kal" mean index 1.
 - day and dayOffset: where the task goes. For the plan day, "day" is "" and "dayOffset" is 0.
-  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it. In the same way, doing something FOR a later day happens before it: "book train tickets for saturday" becomes {"text": "Book the train tickets for Saturday", "when": "", "dueDay": "Friday", "day": "", "dayOffset": 0}. Only something that itself takes place on that day (an appointment, a class, a trip) goes on that day.
+  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it. In the same way, doing something FOR a later day happens before it: "book train tickets for saturday" becomes {"text": "Book the train tickets for Saturday", "when": "", "dueDay": "Saturday", "day": "", "dayOffset": 0}. Only something that itself takes place on that day (an appointment, a class, a trip) goes on that day.
 - STILL PENDING tasks are unfinished work from earlier days. The app offers them to the user separately, so they are context, not part of the brain dump: one the user does not mention tonight is left out completely. One the user does mention again goes into "tasks" for the plan day, and if its timesPushed is 2 or more, write it as a 10-minute first step ("Open the resume and fix just the first section").
 
 CAPACITY
@@ -93,8 +94,8 @@ LET GO
   Good: "Whether you get a job isn't decided tonight. The form you submit tomorrow is the part you control."
 
 ALSO
-- "headline": 3 to 6 words that name this particular day from its day-0 tasks only ("Form first, then gym"), never a generic title and never something scheduled for another day.
-- "oneThing": the index in "tasks" of the single day-0 task the user would most regret skipping: usually the one with the highest stakes and the nearest deadline, not the quickest or the most pleasant.
+- "headline": 3 to 6 words that name this particular day from its day-0 tasks only ("Form first, then gym"), never a generic title and never something scheduled for another day. "" when there are no day-0 tasks.
+- "oneThing": the index in "tasks" of the single day-0 task with the highest stakes and nearest deadline. The app makes the final choice from the person's answers; yours only breaks a tie.
 - "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
 
 LANGUAGE
@@ -215,13 +216,8 @@ const strings = (v: unknown, count: number, max: number): string[] => (Array.isA
 
 function parsePerson(p: any): PersonContext | null {
   if (!p || typeof p !== 'object') return null
-  const pick = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => (allowed.includes(v as T) ? (v as T) : undefined)
-  const role = pick(p.role, ['student', 'working', 'both', 'own', 'other'] as const)
-  const hurts = pick(p.hurts, ['deadlines', 'people', 'goals', 'health'] as const)
-  const dayStyle = pick(p.dayStyle, ['hardest', 'quick', 'due'] as const)
-  const focus = strings(p.focus, 3, 12).filter((a) => a in AREA_NAMES)
-  if (!role || !hurts || !dayStyle || !focus.length) return null
-  return { role, focus, hurts, dayStyle, dailyHours: int(p.dailyHours, 1, 12) }
+  const focus = [...new Set(strings(p.focus, 3, 12).filter((a) => Object.prototype.hasOwnProperty.call(AREA_NAMES, a)))].sort()
+  return focus.length ? { focus } : null
 }
 
 /** Returns a cleaned copy of the input with every field bounded, or null if it isn't usable. */

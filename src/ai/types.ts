@@ -18,18 +18,19 @@ export interface PlanContext {
   pending: { text: string; timesPushed: number }[]
   /** What the user actually gets through in a day, from their own history. Null until there is enough of it. */
   capacity: { days: number; tasksPlanned: number; tasksDone: number; minutesDone: number; completionRate: number } | null
-  /** What matters to this person, from their five answers. Null if they skipped the questions. */
+  /** The areas of life the person chose, unordered, so the model can read their vocabulary. Null if they skipped. */
   person?: PersonContext | null
+  /** When planning today: minutes left before the evening. Used on the phone only. */
+  minutesLeftToday?: number
 }
 
-/** The person's answers, as plain values (see src/lib/profile.ts for what each means). */
+/**
+ * What the AI may know about the person: only the areas they chose, in no particular
+ * order. Their ranking, regrets, style and hours stay on the phone and are applied by
+ * code, so a preference is never counted twice.
+ */
 export interface PersonContext {
-  role: 'student' | 'working' | 'both' | 'own' | 'other'
-  /** Areas of life, most important first. */
   focus: string[]
-  hurts: 'deadlines' | 'people' | 'goals' | 'health'
-  dayStyle: 'hardest' | 'quick' | 'due'
-  dailyHours: number
 }
 
 /** One day of history, as the coach sees it. */

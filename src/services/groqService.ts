@@ -2,8 +2,9 @@ import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiCon
 import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
-import { prioritise, scoreOf, signalsFromModel, signalsFromText, type RankingProfile, type Signals } from '../lib/priority'
-import type { LifeArea } from '../lib/profile'
+import { planDay, signalsFromModel, signalsFromText, standalonePriority, type DayOptions, type DayPlan, type Signals } from '../lib/priority'
+import type { PriorityProfile } from '../lib/profile'
+import { learnedValue, type Learning } from '../lib/priorityLearning'
 import { AIError, chatJSON } from '../ai/groq'
 import { buildMessages, TASK_OPTIONS } from '../ai/prompts'
 import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
@@ -173,7 +174,13 @@ function dayOffsetFrom(text: string, ctx?: PlanContext): number {
   return offset
 }
 
-export function planLocally(thought: string, ctx?: PlanContext): Mission {
+/** What ranking needs from this phone: the quiz answers and what was learned. Never sent to the AI. */
+export interface LocalRanking {
+  profile?: PriorityProfile
+  learning?: Learning
+}
+
+export function planLocally(thought: string, ctx?: PlanContext, local: LocalRanking = {}): Mission {
   const parts = thought
     // People dump in comma lists and "and"s: each piece is its own task.
     .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and|aur|phir|then)\s+/i)
@@ -186,6 +193,7 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
   const spoken = new Map<string, string>()
   // Only what is already on the plan day is skipped; unfinished work from earlier days that the user names again is planned.
   const known = new Set((ctx?.existing ?? []).map((t) => t.toLowerCase()))
+  const opts = rankingOptions(local)
 
   for (const part of parts) {
     if (WORRY.test(part)) {
@@ -197,11 +205,11 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
     text = text.trim()
     if (text.length < 3 || known.has(text.toLowerCase())) continue
     const minutes = QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
-    const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part) }
-    const signals = signalsFromText(part, pushedFor(task.text, ctx))
+    const signals = signalsFromText(part, pushedFor(text, ctx))
+    const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part), area: signals.area }
     const offset = dayOffsetFrom(part, ctx)
     if (offset > 0) {
-      task.priority = standalonePriority(signals, rankingOf(ctx))
+      task.priority = standalonePriority(signals, opts)
       later.push({ dayOffset: offset, task })
     } else {
       spoken.set(task.id, part)
@@ -209,21 +217,20 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
     }
   }
 
-  const { tasks: day, oneThingId } = prioritise(items.slice(0, 7), undefined, rankingOf(ctx))
-  return { tasks: day, later, letGo: letGo.slice(0, 3), usedAI: false, oneThingId, quote: oneThingId ? spoken.get(oneThingId)?.slice(0, 160) : undefined }
+  const plan = planDay(items, { ...opts, budget: ctx ? dayBudget(ctx, local.profile) : undefined })
+  return {
+    tasks: withWhy(plan),
+    later,
+    letGo: letGo.slice(0, 3),
+    usedAI: false,
+    oneThingId: plan.oneThingId,
+    quote: plan.oneThingId ? spoken.get(plan.oneThingId)?.slice(0, 160) : undefined,
+    realityCheck: ctx ? realityCheck(plan, ctx, local.profile) : undefined,
+  }
 }
 
-/** The parts of their answers that change ranking, if they answered the questions. */
-function rankingOf(ctx?: PlanContext): RankingProfile | undefined {
-  const p = ctx?.person
-  return p ? { focus: p.focus as LifeArea[], hurts: p.hurts, dayStyle: p.dayStyle } : undefined
-}
-
-/** Priority for a task that sits alone on a later day (an event or a later commitment). */
-function standalonePriority(s: Signals, profile?: RankingProfile): Priority {
-  if (s.optional) return 'low'
-  const score = scoreOf(s, profile)
-  return score >= 6 ? 'high' : score >= 2 || s.fixedTime ? 'medium' : 'low'
+function rankingOptions(local: LocalRanking): Pick<DayOptions, 'profile' | 'learned'> {
+  return { profile: local.profile, learned: (area) => learnedValue(local.learning, area) }
 }
 
 /** How many times a task has already been pushed, if it matches unfinished work from earlier days. */
@@ -232,40 +239,42 @@ function pushedFor(text: string, ctx?: PlanContext): number {
   return ctx?.pending.find((p) => lower.includes(p.text.toLowerCase()) || p.text.toLowerCase().includes(lower))?.timesPushed ?? 0
 }
 
+/** Minutes of work under the hours they told us they can plan; one or two hours if they skipped the quiz. */
+const DEFAULT_PLAN_MINUTES = 120
+
 /**
- * Holds the plan to what this person really gets through. Tasks are never
- * removed: High tasks and fixed-time appointments always stay, then Medium tasks
- * fill the day's budget most pressing first, and the rest drop to Low so the list
- * still reads honestly. Returns a sentence explaining it, if anything changed.
+ * The minutes the plan day can hold. Starts from the hours they can plan (appointments
+ * included), blends in their real pace as history builds up (up to 75% after two
+ * weeks), and when planning today, can't exceed what is left of the day.
  */
-function fitToCapacity(tasks: Task[], ctx: PlanContext, scores: Map<string, number>, fixed: Set<string>): string | undefined {
-  // Their real pace once there is history; until then, the focused time they told us they have.
-  const usual = ctx.capacity?.minutesDone ?? (ctx.person ? ctx.person.dailyHours * 60 : 0)
-  if (!usual) return undefined
-  const budget = Math.max(60, Math.round(usual * (ctx.capacity ? 1.4 : 1.1)))
-  const total = tasks.reduce((a, t) => a + t.minutes, 0)
-  if (total <= budget) return undefined
-  let used = tasks.filter((t) => t.priority === 'high' || fixed.has(t.id)).reduce((a, t) => a + t.minutes, 0)
-  let demoted = 0
-  const mediums = tasks.filter((t) => t.priority === 'medium' && !fixed.has(t.id)).sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0))
-  // Like packing a bag: keep each task that still fits, most pressing first. A big task that
-  // does not fit drops to Low without dragging the small ones after it down too.
-  for (const t of mediums) {
-    if (used + t.minutes <= budget) used += t.minutes
-    else {
-      t.priority = 'low'
-      demoted++
-    }
+function dayBudget(ctx: PlanContext, profile?: PriorityProfile): number {
+  const planned = profile ? profile.dailyHours * 60 : DEFAULT_PLAN_MINUTES
+  let usual = planned
+  if (ctx.capacity && ctx.capacity.days >= 3) {
+    const weight = Math.min(0.75, ctx.capacity.days / 14)
+    const real = Math.min(1.25 * planned, 1.15 * ctx.capacity.minutesDone)
+    usual = Math.round((1 - weight) * planned + weight * real)
   }
-  if (!demoted) return undefined
-  const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.round((m / 60) * 10) / 10} h`)
-  return `That’s about ${fmt(total)} of work, and ${ctx.capacity ? `you usually get through about ${fmt(usual)} a day` : `you said you have about ${fmt(usual)} of focused time`}. I’ve moved ${demoted} task${demoted === 1 ? '' : 's'} to Low so the important ones come first.`
+  usual = Math.max(30, usual)
+  return ctx.isToday && ctx.minutesLeftToday !== undefined ? Math.min(usual, ctx.minutesLeftToday) : usual
 }
 
-/** Re-sorts into High, Medium, Low after a change, keeping the order within each section. */
-function bySection(tasks: Task[]): Task[] {
-  const rank = { high: 0, medium: 1, low: 2 } as const
-  return tasks.slice().sort((a, b) => rank[a.priority] - rank[b.priority])
+/** One honest sentence when the day had to be trimmed, with the real numbers. */
+function realityCheck(plan: DayPlan, ctx: PlanContext, profile?: PriorityProfile): string | undefined {
+  const budget = dayBudget(ctx, profile)
+  const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.round((m / 60) * 10) / 10} h`)
+  // Say which limit applied: the clock, their history, or what they told us.
+  const clockLimited = ctx.isToday && ctx.minutesLeftToday === budget
+  const available = clockLimited ? `only about ${fmt(budget)} of today is left` : ctx.capacity && ctx.capacity.days >= 3 ? `you usually manage about ${fmt(budget)}` : profile ? `you said you can plan about ${fmt(budget)}` : `a realistic day holds about ${fmt(budget)}`
+  if (plan.protectedMinutes > budget) return `Your High tasks and appointments alone are ${fmt(plan.protectedMinutes)}, and ${available}. Start with the one thing.`
+  if (!plan.demoted) return undefined
+  return `That’s about ${fmt(plan.total)} of work, and ${available}. I’ve moved ${plan.demoted} task${plan.demoted === 1 ? '' : 's'} to Low so the important ones come first.`
+}
+
+/** The tasks with their "why" attached (only High tasks get one). */
+function withWhy(plan: DayPlan): Task[] {
+  for (const t of plan.tasks) t.why = plan.why.get(t.id)
+  return plan.tasks
 }
 
 // ─── 1. Brain dump → mission ──────────────────────────────────────────────────
@@ -340,7 +349,21 @@ function keyWords(text: string): string[] {
 /** Words too common to show the user meant a particular old task. */
 const COMMON_WORDS = new Set(['the', 'and', 'for', 'about', 'with', 'from', 'that', 'this', 'have', 'them', 'then', 'will', 'your', 'into', 'before', 'after', 'just', 'some', 'more', 'all', 'get', 'out', 'open', 'first', 'section', 'part', 'start', 'finish', 'minutes', 'karna', 'karo', 'hai', 'aur'])
 
-function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
+/** The clause of the brain dump that names this task, copied exactly; none if no clause clearly matches. */
+function quoteFor(task: Task, thought: string): string | undefined {
+  const words = keyWords(task.text)
+  if (!words.length) return undefined
+  let best: { text: string; hits: number } | undefined
+  for (const clause of thought.split(/[\n.;!?]+|,\s*|\s+(?:and then|and also|aur|phir)\s+/i)) {
+    const said = clause.trim()
+    if (said.length < 4 || said.length > 140) continue
+    const hits = keyWords(said).filter((w) => words.some((k) => k.startsWith(w) || w.startsWith(k))).length
+    if (hits && (!best || hits > best.hits)) best = { text: said, hits }
+  }
+  return best && best.hits >= Math.min(2, words.length) ? best.text : undefined
+}
+
+function readMission(parsed: any, thought: string, ctx: PlanContext, local: LocalRanking): Mission {
   const raw: any[] = Array.isArray(parsed?.tasks) ? parsed.tasks : []
   const known = new Set(ctx.existing.map((t) => t.toLowerCase()))
   const mapped = raw.map((r) => {
@@ -352,27 +375,30 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
     // The deadline, counted from the plan day, decides urgency.
     const dueOffset = offsetForDay(r?.dueDay, 0, ctx)
     const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset, pushedFor(task.text, ctx))
+    task.area = signals.area
     // A deadline on a later day shows on the tile even if the model forgot the label.
     if (dayOffset === 0 && dueOffset && dueOffset > 0 && !task.when) task.when = `due ${weekdayOf(ctx, dueOffset)}`
     return { task, dayOffset, signals }
   })
 
-  const today = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!).slice(0, 10)
+  const today = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!)
+  const opts = rankingOptions(local)
   const later = mapped.filter((m) => m && m.dayOffset > 0).map((m) => {
-    m!.task.priority = standalonePriority(m!.signals, rankingOf(ctx))
+    m!.task.priority = standalonePriority(m!.signals, opts)
     return { dayOffset: m!.dayOffset, task: m!.task }
   })
 
-  const picked = mapped[Number(parsed?.oneThing)]?.task.id
-  const ranked = prioritise(today, picked, rankingOf(ctx))
-  const fixed = new Set(today.filter((m) => m.signals.fixedTime).map((m) => m.task.id))
-  const guard = fitToCapacity(ranked.tasks, ctx, ranked.scores, fixed)
-  const tasks = bySection(ranked.tasks)
-  const top = tasks.find((t) => t.id === ranked.oneThingId)
+  const plan = planDay(today, { ...opts, budget: dayBudget(ctx, local.profile) })
+  const tasks = withWhy(plan)
+  const top = tasks.find((t) => t.id === plan.oneThingId)
+  const guard = realityCheck(plan, ctx, local.profile)
 
-  // Only quote the user if the words really are theirs.
-  const quote = typeof parsed?.quote === 'string' ? parsed.quote.trim().replace(/^["“]|["”]$/g, '') : ''
-  const isVerbatim = quote.length > 3 && thought.toLowerCase().includes(quote.toLowerCase())
+  // The morning quote must be the user's own words about the chosen task: the model's
+  // quote if its pick is the same task, otherwise the clause of the dump that names it.
+  const modelPick = mapped[Number(parsed?.oneThing)]?.task.id
+  const modelQuote = typeof parsed?.quote === 'string' ? parsed.quote.trim().replace(/^["“]|["”]$/g, '') : ''
+  const verbatim = modelQuote.length > 3 && thought.toLowerCase().includes(modelQuote.toLowerCase())
+  const quote = top ? (modelPick === top.id && verbatim ? modelQuote : quoteFor(top, thought)) : undefined
 
   // A headline that names something not on the plan (an old task the model was shown) is dropped.
   const headline = cleanText(parsed?.headline, 60)
@@ -384,7 +410,7 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
     tasks,
     later,
     oneThingId: top?.id,
-    quote: isVerbatim ? quote.slice(0, 160) : undefined,
+    quote: quote?.slice(0, 160),
     headline: headlineOk ? headline : undefined,
     letGo: Array.isArray(parsed?.letGo) ? (parsed.letGo.map((x: unknown) => cleanText(x, 200)).filter(Boolean) as string[]).slice(0, 3) : [],
     realityCheck: guard,
@@ -392,20 +418,20 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
   }
 }
 
-export async function generateMission(thought: string, ctx: PlanContext): Promise<Mission> {
-  if (getAIMode() === 'local') return planLocally(thought, ctx)
+export async function generateMission(thought: string, ctx: PlanContext, local: LocalRanking = {}): Promise<Mission> {
+  if (getAIMode() === 'local') return planLocally(thought, ctx, local)
 
   try {
-    const mission = readMission(await callAI('plan', { thought, ctx }), thought, ctx)
+    const mission = readMission(await callAI('plan', { thought, ctx }), thought, ctx, local)
     // An answer with nothing in it at all is a failed generation, not a real "nothing to do".
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
-      const local = planLocally(thought, ctx)
-      return local.tasks.length || local.later.length ? { ...local, fallbackReason: 'The AI found nothing to plan' } : mission
+      const offline = planLocally(thought, ctx, local)
+      return offline.tasks.length || offline.later.length ? { ...offline, fallbackReason: 'The AI found nothing to plan' } : mission
     }
     return mission
   } catch (e: any) {
     console.warn('AI mission failed, using on-device planner', e)
-    return { ...planLocally(thought, ctx), fallbackReason: e?.message || 'AI unavailable' }
+    return { ...planLocally(thought, ctx, local), fallbackReason: e?.message || 'AI unavailable' }
   }
 }
 
