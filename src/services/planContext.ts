@@ -45,5 +45,8 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
     existing,
     pending: pending.slice(0, 10),
     capacity,
+    person: state.settings.profile
+      ? { role: state.settings.profile.role, focus: state.settings.profile.focus, hurts: state.settings.profile.hurts, dayStyle: state.settings.profile.dayStyle, dailyHours: state.settings.profile.dailyHours }
+      : null,
   }
 }

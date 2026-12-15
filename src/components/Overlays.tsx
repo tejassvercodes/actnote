@@ -4,6 +4,7 @@ import { formatTime } from '../lib/dates'
 import { haptic, isNative, requestNotifications } from '../lib/native'
 import { Btn, Icon, useBackClose } from './ui'
 import { env } from '../config/env'
+import { PriorityQuiz } from './PriorityQuiz'
 
 // ─── Sealed message ───────────────────────────────────────────────────────────
 
@@ -113,7 +114,9 @@ export function Onboarding({ state }: { state: AppState }) {
     { icon: 'sun', title: 'Wake up to a message from yourself', body: 'By morning you’ll have forgotten what felt so important. ActNote seals it overnight and hands you one thing to do, in your own words.' },
     { icon: 'lock', title: 'Days are for doing', body: `Brain dumps stay locked until ${formatTime(s.captureOpensAt)} so you don’t spend the morning re-planning. You can always add a task by hand or park a thought for tonight.` },
   ]
-  const last = step === slides.length
+  // Steps: the intro slides, then the five priority questions, then reminders.
+  const quizStep = slides.length
+  const last = step === slides.length + 1
 
   const finish = async (withReminders: boolean) => {
     if (withReminders && isNative) {
@@ -125,13 +128,27 @@ export function Onboarding({ state }: { state: AppState }) {
 
   return (
     <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(3rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
-      <div className="flex gap-1.5">
-        {[0, 1, 2, 3].map((n) => (
-          <span key={n} className={`h-1 flex-1 rounded-full transition-colors ${n <= step ? 'bg-accent' : 'bg-white/15'}`} />
-        ))}
-      </div>
+      {step !== quizStep && (
+        <div className="flex gap-1.5">
+          {[0, 1, 2, 3, 4].map((n) => (
+            <span key={n} className={`h-1 flex-1 rounded-full transition-colors ${n <= step ? 'bg-accent' : 'bg-white/15'}`} />
+          ))}
+        </div>
+      )}
 
-      {!last ? (
+      {step === quizStep ? (
+        <PriorityQuiz
+          initial={s.profile}
+          onDone={(profile) => {
+            actions.updateSettings({ profile })
+            setStep(step + 1)
+          }}
+          onSkip={() => {
+            actions.updateSettings({ profileAsked: true })
+            setStep(step + 1)
+          }}
+        />
+      ) : !last ? (
         <div key={step} className="anim-screen flex flex-1 flex-col justify-center">
           <span className="mb-8 flex h-24 w-24 items-center justify-center rounded-full glass-lite text-accent" style={{ animation: 'softPulse 3s ease-in-out infinite' }}>
             <Icon name={slides[step].icon} size={42} fill={slides[step].icon === 'moon'} />
@@ -158,9 +175,9 @@ export function Onboarding({ state }: { state: AppState }) {
         </div>
       )}
 
-      {!last ? (
+      {step === quizStep ? null : !last ? (
         <div className="flex items-center gap-3">
-          <button onClick={() => setStep(slides.length)} className="press px-3 py-3 text-[14px] font-semibold text-dim">
+          <button onClick={() => setStep(quizStep)} className="press px-3 py-3 text-[14px] font-semibold text-dim">
             Skip
           </button>
           <Btn size="lg" className="flex-1" onClick={() => setStep(step + 1)}>

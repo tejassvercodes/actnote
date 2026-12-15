@@ -9,9 +9,16 @@ export interface VoiceListeners {
   onEnd: () => void
 }
 
+/** How long to wait after a phrase ends for its final words to arrive. */
+const FINAL_WORDS_GRACE_MS = 700
+/** How often to check that the recognizer is still running. */
+const WATCH_EVERY_MS = 500
+/** Stop on our own after this much complete silence. */
+const SILENCE_STOP_MS = 45_000
+
 /**
  * Speech-to-text. Uses Android's native recognizer inside the app and the Web
- * Speech API in a browser.
+ * Speech API in a browser. Keeps listening across pauses until the user stops it.
  */
 export class VoiceSession {
   private listeners: VoiceListeners | null = null
@@ -51,11 +58,27 @@ export class VoiceSession {
       } catch {
         /* not running */
       }
+      // The last words of the phrase arrive just after stopping.
+      await new Promise((r) => setTimeout(r, FINAL_WORDS_GRACE_MS))
       this.finishNative()
     }
   }
 
   // ── Native (Android) ──
+  //
+  // Android's recognizer handles one phrase per session and ends it after a short
+  // pause. Two traps in how the plugin reports that:
+  //   1. "stopped" arrives when speech ends, BEFORE the final words of the phrase.
+  //      Restarting right then cancels the recognizer and cuts those words off.
+  //   2. A session that ends in silence or with an error tells the app nothing at all.
+  // So each session is watched until the plugin says it is no longer listening, the
+  // final words are given a moment to arrive, and only then does the next session
+  // start. Listening continues until the user taps stop, or after a long silence.
+
+  private session = 0
+  private sessionEnding = false
+  private lastSpeechAt = 0
+  private watcher: ReturnType<typeof setInterval> | null = null
 
   private async startNative() {
     const l = this.listeners!
@@ -73,36 +96,77 @@ export class VoiceSession {
       }
 
       this.nativeHandles.push(
+        // Within one session each result is the whole phrase so far, ending with the final words.
         await SpeechRecognition.addListener('partialResults', (data: { matches: string[] }) => {
           const text = data?.matches?.[0]
-          if (text) {
-            this.nativeLatest = text
-            l.onResult(text, false)
-          }
+          if (!text || !this.listeners) return
+          this.nativeLatest = text
+          this.lastSpeechAt = Date.now()
+          l.onResult(text, false)
         }),
       )
       this.nativeHandles.push(
         await SpeechRecognition.addListener('listeningState', (data: { status: 'started' | 'stopped' }) => {
-          if (data.status !== 'stopped') return
-          const heardSomething = this.commitNative()
-          // Android ends a session after a pause. Keep listening while the user
-          // is still talking; stop once a whole session passes in silence.
-          if (this.wanted && heardSomething) this.listenNative().catch(() => this.finishNative())
-          else this.finishNative()
+          if (data.status === 'started') this.lastSpeechAt = Date.now()
+          else this.endSession(this.session, FINAL_WORDS_GRACE_MS)
         }),
       )
 
+      this.lastSpeechAt = Date.now()
       await this.listenNative()
       l.onStart()
+      this.watcher = setInterval(() => this.watchNative(), WATCH_EVERY_MS)
     } catch (e) {
       console.warn('Native speech recognition failed', e)
       this.fail('Couldn’t start voice capture. Tap the mic to try again or type instead.')
     }
   }
 
-  private listenNative() {
+  private async listenNative(attempt = 0): Promise<void> {
+    this.session += 1
+    this.sessionEnding = false
     this.nativeLatest = ''
-    return SpeechRecognition.start({ language: navigator.language || 'en-US', maxResults: 1, partialResults: true, popup: false })
+    try {
+      await SpeechRecognition.start({ language: navigator.language || 'en-US', maxResults: 1, partialResults: true, popup: false })
+    } catch (e) {
+      // "Recognizer busy" right after the previous phrase: give it a moment.
+      if (attempt < 3 && this.wanted) {
+        await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
+        return this.listenNative(attempt + 1)
+      }
+      throw e
+    }
+  }
+
+  /** Notices sessions that ended without telling us (silence, errors) and stops after a long quiet spell. */
+  private async watchNative() {
+    if (!this.wanted) return
+    if (Date.now() - this.lastSpeechAt > SILENCE_STOP_MS) {
+      this.stop()
+      return
+    }
+    if (this.sessionEnding) return
+    try {
+      const { listening } = await SpeechRecognition.isListening()
+      if (!listening) this.endSession(this.session, FINAL_WORDS_GRACE_MS)
+    } catch {
+      /* ask again next tick */
+    }
+  }
+
+  /** Ends one phrase: waits for its final words, keeps them, and starts listening again. */
+  private endSession(session: number, graceMs: number) {
+    if (session !== this.session || this.sessionEnding) return
+    this.sessionEnding = true
+    setTimeout(() => {
+      if (session !== this.session) return
+      this.commitNative()
+      if (!this.wanted) return
+      this.listenNative().catch(() => {
+        this.listeners?.onError('Voice capture stopped. Tap the mic to carry on.')
+        this.finishNative()
+      })
+    }, graceMs)
   }
 
   private commitNative(): boolean {
@@ -113,6 +177,9 @@ export class VoiceSession {
   }
 
   private finishNative() {
+    if (this.watcher) clearInterval(this.watcher)
+    this.watcher = null
+    this.session += 1
     this.commitNative()
     this.nativeHandles.forEach((h) => h.remove().catch(() => {}))
     this.nativeHandles = []

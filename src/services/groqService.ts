@@ -2,7 +2,8 @@ import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiCon
 import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
-import { prioritise, scoreOf, signalsFromModel, signalsFromText, type Signals } from '../lib/priority'
+import { prioritise, scoreOf, signalsFromModel, signalsFromText, type RankingProfile, type Signals } from '../lib/priority'
+import type { LifeArea } from '../lib/profile'
 import { AIError, chatJSON } from '../ai/groq'
 import { buildMessages, TASK_OPTIONS } from '../ai/prompts'
 import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
@@ -200,7 +201,7 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
     const signals = signalsFromText(part, pushedFor(task.text, ctx))
     const offset = dayOffsetFrom(part, ctx)
     if (offset > 0) {
-      task.priority = standalonePriority(signals)
+      task.priority = standalonePriority(signals, rankingOf(ctx))
       later.push({ dayOffset: offset, task })
     } else {
       spoken.set(task.id, part)
@@ -208,14 +209,20 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
     }
   }
 
-  const { tasks: day, oneThingId } = prioritise(items.slice(0, 7))
+  const { tasks: day, oneThingId } = prioritise(items.slice(0, 7), undefined, rankingOf(ctx))
   return { tasks: day, later, letGo: letGo.slice(0, 3), usedAI: false, oneThingId, quote: oneThingId ? spoken.get(oneThingId)?.slice(0, 160) : undefined }
 }
 
+/** The parts of their answers that change ranking, if they answered the questions. */
+function rankingOf(ctx?: PlanContext): RankingProfile | undefined {
+  const p = ctx?.person
+  return p ? { focus: p.focus as LifeArea[], hurts: p.hurts, dayStyle: p.dayStyle } : undefined
+}
+
 /** Priority for a task that sits alone on a later day (an event or a later commitment). */
-function standalonePriority(s: Signals): Priority {
+function standalonePriority(s: Signals, profile?: RankingProfile): Priority {
   if (s.optional) return 'low'
-  const score = scoreOf(s)
+  const score = scoreOf(s, profile)
   return score >= 6 ? 'high' : score >= 2 || s.fixedTime ? 'medium' : 'low'
 }
 
@@ -232,23 +239,27 @@ function pushedFor(text: string, ctx?: PlanContext): number {
  * still reads honestly. Returns a sentence explaining it, if anything changed.
  */
 function fitToCapacity(tasks: Task[], ctx: PlanContext, scores: Map<string, number>, fixed: Set<string>): string | undefined {
-  if (!ctx.capacity) return undefined
-  const budget = Math.max(60, Math.round(ctx.capacity.minutesDone * 1.4))
+  // Their real pace once there is history; until then, the focused time they told us they have.
+  const usual = ctx.capacity?.minutesDone ?? (ctx.person ? ctx.person.dailyHours * 60 : 0)
+  if (!usual) return undefined
+  const budget = Math.max(60, Math.round(usual * (ctx.capacity ? 1.4 : 1.1)))
   const total = tasks.reduce((a, t) => a + t.minutes, 0)
   if (total <= budget) return undefined
   let used = tasks.filter((t) => t.priority === 'high' || fixed.has(t.id)).reduce((a, t) => a + t.minutes, 0)
   let demoted = 0
   const mediums = tasks.filter((t) => t.priority === 'medium' && !fixed.has(t.id)).sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0))
+  // Like packing a bag: keep each task that still fits, most pressing first. A big task that
+  // does not fit drops to Low without dragging the small ones after it down too.
   for (const t of mediums) {
-    used += t.minutes
-    if (used > budget) {
+    if (used + t.minutes <= budget) used += t.minutes
+    else {
       t.priority = 'low'
       demoted++
     }
   }
   if (!demoted) return undefined
   const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.round((m / 60) * 10) / 10} h`)
-  return `That’s about ${fmt(total)} of work, and you usually get through about ${fmt(ctx.capacity.minutesDone)} a day. I’ve moved ${demoted} task${demoted === 1 ? '' : 's'} to Low so the important ones come first.`
+  return `That’s about ${fmt(total)} of work, and ${ctx.capacity ? `you usually get through about ${fmt(usual)} a day` : `you said you have about ${fmt(usual)} of focused time`}. I’ve moved ${demoted} task${demoted === 1 ? '' : 's'} to Low so the important ones come first.`
 }
 
 /** Re-sorts into High, Medium, Low after a change, keeping the order within each section. */
@@ -348,12 +359,12 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
 
   const today = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!).slice(0, 10)
   const later = mapped.filter((m) => m && m.dayOffset > 0).map((m) => {
-    m!.task.priority = standalonePriority(m!.signals)
+    m!.task.priority = standalonePriority(m!.signals, rankingOf(ctx))
     return { dayOffset: m!.dayOffset, task: m!.task }
   })
 
   const picked = mapped[Number(parsed?.oneThing)]?.task.id
-  const ranked = prioritise(today, picked)
+  const ranked = prioritise(today, picked, rankingOf(ctx))
   const fixed = new Set(today.filter((m) => m.signals.fixedTime).map((m) => m.task.id))
   const guard = fitToCapacity(ranked.tasks, ctx, ranked.scores, fixed)
   const tasks = bySection(ranked.tasks)

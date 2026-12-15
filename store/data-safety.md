@@ -7,7 +7,7 @@ it handles data, update this file and the form together.
 ## How ActNote handles data, in one paragraph
 
 Tasks, brain dumps, streaks and settings are stored only on the phone. There are no
-accounts, no analytics and no ads. When AI planning is on, the brain-dump text (and the
+accounts, no analytics and no ads. When AI planning is on, the brain-dump text and the person's answers to the five priority questions (role, the areas of life they care about, how they like to work) (and the
 task list for Smart Trim, and a daily summary of task names and counts for the Progress
 coach line) is sent over HTTPS to the developer's AI server, which forwards it to Groq to
 generate the plan and returns the answer. Neither the server nor the developer stores it;
@@ -29,6 +29,10 @@ Users can switch AI off in Settings, and then nothing leaves the phone.
 | Category › type | Collected | Shared | Processed ephemerally | Required or optional | Purpose |
 |---|---|---|---|---|---|
 | App activity › Other user-generated content | Yes | No | **Yes** | Optional (AI can be turned off in Settings) | App functionality |
+
+The answers to the five priority questions (role, the areas of life that matter most, how
+they like to work, focused hours) travel with the brain dump under the same row: user-generated,
+processed ephemerally, optional (the questions can be skipped, and AI can be turned off).
 
 Everything else: **not collected**. In particular:
 - **Audio** — not collected. Voice is turned into text by the phone's own speech service; the app never records, stores or sends audio.

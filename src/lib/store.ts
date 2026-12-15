@@ -2,6 +2,7 @@ import { clearAllStorage, persist } from './storage'
 import { useSyncExternalStore } from 'react'
 import { addDays, logicalKey, now } from './dates'
 import { computeStreak, isActiveDay } from './insights'
+import { sanitizeProfile, type PriorityProfile } from './profile'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -63,6 +64,10 @@ export interface Settings {
   theme: 'system' | 'light' | 'dark'
   /** Off: nothing is sent to the AI; everything is planned on the phone. */
   aiEnabled: boolean
+  /** What matters to this person, from the five questions. Unset until answered. */
+  profile?: PriorityProfile
+  /** They chose "Later" on the questions, so don't ask again on launch. */
+  profileAsked?: boolean
 }
 
 export interface AppState {
@@ -229,7 +234,12 @@ function sanitizeState(raw: any): AppState {
     lastFreezeAwardStreak: Number(raw.lastFreezeAwardStreak) || 0,
     badges: raw.badges && typeof raw.badges === 'object' ? raw.badges : {},
     onboarded: Boolean(raw.onboarded),
-    settings: { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) },
+    settings: (() => {
+      const s = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) }
+      s.profile = sanitizeProfile(s.profile)
+      s.profileAsked = Boolean(s.profileAsked)
+      return s
+    })(),
     coach: raw.coach && typeof raw.coach.text === 'string' ? raw.coach : undefined,
   }
 }

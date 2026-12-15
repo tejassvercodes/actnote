@@ -18,6 +18,18 @@ export interface PlanContext {
   pending: { text: string; timesPushed: number }[]
   /** What the user actually gets through in a day, from their own history. Null until there is enough of it. */
   capacity: { days: number; tasksPlanned: number; tasksDone: number; minutesDone: number; completionRate: number } | null
+  /** What matters to this person, from their five answers. Null if they skipped the questions. */
+  person?: PersonContext | null
+}
+
+/** The person's answers, as plain values (see src/lib/profile.ts for what each means). */
+export interface PersonContext {
+  role: 'student' | 'working' | 'both' | 'own' | 'other'
+  /** Areas of life, most important first. */
+  focus: string[]
+  hurts: 'deadlines' | 'people' | 'goals' | 'health'
+  dayStyle: 'hardest' | 'quick' | 'due'
+  dailyHours: number
 }
 
 /** One day of history, as the coach sees it. */

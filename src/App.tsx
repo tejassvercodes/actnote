@@ -6,6 +6,7 @@ import { useClock } from './lib/useClock'
 import { onBackButton, onNotificationTap, syncNotifications } from './lib/native'
 import { Icon, Toasts, closeTopOverlay } from './components/ui'
 import { Onboarding, SealedMessage } from './components/Overlays'
+import { PriorityQuiz } from './components/PriorityQuiz'
 import NightScreen, { isNightLocked } from './screens/Night'
 import TodayScreen from './screens/Today'
 import ProgressScreen from './screens/Progress'
@@ -164,6 +165,14 @@ export default function App() {
         )}
 
         {!state.onboarded && <Onboarding state={state} />}
+
+        {/* People who onboarded before the priority questions existed are asked once. */}
+        {state.onboarded && !showSeal && !state.settings.profile && !state.settings.profileAsked && (
+          <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
+            <p className="mb-4 text-[14px] leading-relaxed text-dim">New: ActNote can rank your tasks by what matters to you. Five quick taps.</p>
+            <PriorityQuiz onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profileAsked: true })} skipLabel="Later" />
+          </div>
+        )}
       </div>
     </div>
   )

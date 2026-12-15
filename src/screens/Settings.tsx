@@ -6,6 +6,8 @@ import { testConnection } from '../services/groqService'
 import { isNative, notificationsAllowed, requestNotifications } from '../lib/native'
 import { formatTime } from '../lib/dates'
 import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
+import { PriorityQuiz } from '../components/PriorityQuiz'
+import { profileSummary } from '../lib/profile'
 
 
 function Row({ icon, label, sub, below, children }: { icon: string; label: string; sub?: string; /** Extra control on its own line under the label, so it can never collide with the switch. */ below?: ReactNode; children?: ReactNode }) {
@@ -44,7 +46,7 @@ export function PrivacyText() {
         <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s private storage. ActNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
       </p>
       <p>
-        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump is sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by ActNote. If AI is off or unreachable, planning happens entirely on your device.
+        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump, and your answers to the priority questions, are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by ActNote. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
         <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. ActNote does not record or keep audio.
@@ -78,7 +80,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
   const s = state.settings
   const set = (patch: Partial<Settings>) => actions.updateSettings(patch)
 
-  const [sheet, setSheet] = useState<null | 'ai' | 'privacy' | 'import' | 'reset' | 'delete'>(null)
+  const [sheet, setSheet] = useState<null | 'ai' | 'privacy' | 'import' | 'reset' | 'delete' | 'priorities'>(null)
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const [keyInput, setKeyInput] = useState(getUserKey)
@@ -140,6 +142,14 @@ export default function SettingsScreen({ state }: { state: AppState }) {
         <Header icon="gear" />
         <h1 className="font-display text-[28px] font-extrabold tracking-tight text-ink">Settings</h1>
         <p className="mb-6 text-[13px] text-dim">Tune ActNote to your rhythm</p>
+
+        <Group title="Your priorities">
+          <button className="block w-full text-left" onClick={() => setSheet('priorities')}>
+            <Row icon="target" label={s.profile ? profileSummary(s.profile) : 'Tell ActNote what matters to you'} sub={s.profile ? 'Tasks in these areas move up your list. Tap to change.' : 'Five quick taps, and your tasks are ranked for you, not for everyone.'}>
+              <Icon name="arrow" size={18} className="text-dim" />
+            </Row>
+          </button>
+        </Group>
 
         <Group title="Your rhythm">
           <Row icon="moon" label="Brain dump opens" sub="Start of your evening window" below={<TimeInput label="Brain dump opens at" value={s.captureOpensAt} onChange={(v) => set({ captureOpensAt: v })} />} />
@@ -242,6 +252,21 @@ export default function SettingsScreen({ state }: { state: AppState }) {
             {keyInput.trim() ? 'Save key' : 'Remove key'}
           </Btn>
         </Sheet>
+      )}
+
+      {sheet === 'priorities' && (
+        <div data-theme="night" className="night-sky anim-fade absolute inset-0 z-50 flex flex-col px-7" style={{ paddingTop: 'calc(2rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
+          <PriorityQuiz
+            initial={s.profile}
+            skipLabel="Cancel"
+            onSkip={() => setSheet(null)}
+            onDone={(profile) => {
+              set({ profile })
+              setSheet(null)
+              toast('Your priorities are saved. New plans use them.', 'success')
+            }}
+          />
+        </div>
       )}
 
       {sheet === 'privacy' && (

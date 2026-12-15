@@ -4,7 +4,30 @@
 //
 // No browser, React or app-state imports here: the Cloudflare Worker bundles this file.
 
-import type { AIInputs, AITask, ChatMessage, CoachDay, PlanContext, TrimTask } from './types'
+import type { AIInputs, AITask, ChatMessage, CoachDay, PersonContext, PlanContext, TrimTask } from './types'
+
+/** Areas of life a task can belong to (the same ids as src/lib/profile.ts). */
+export const AREA_NAMES: Record<string, string> = {
+  study: 'studies and exams',
+  work: 'job and career',
+  business: 'their own business or side project',
+  health: 'health and fitness',
+  family: 'family',
+  social: 'friends and social life',
+  money: 'money and bills',
+  learning: 'learning a new skill',
+  creative: 'creative work',
+  home: 'home and errands',
+}
+
+const ROLE_NAMES: Record<PersonContext['role'], string> = { student: 'a student', working: 'working a job', both: 'studying and working', own: 'running their own thing', other: 'not a student or employee' }
+const HURTS_NAMES: Record<PersonContext['hurts'], string> = { deadlines: 'missing a deadline', people: 'letting someone down', goals: 'falling behind on their goals', health: 'skipping self-care' }
+
+function describePerson(p: PersonContext | null | undefined): string {
+  if (!p) return 'ABOUT THIS PERSON: not told; judge stakes the usual way'
+  const focus = p.focus.map((a, i) => `${i + 1}. ${AREA_NAMES[a] ?? a}`).join(', ')
+  return `ABOUT THIS PERSON: ${ROLE_NAMES[p.role]}. What matters most to them right now, in order: ${focus}. What would bother them most to drop: ${HURTS_NAMES[p.hurts]}. Usual focused time: about ${p.dailyHours} hours a day.`
+}
 
 /** Output size and thinking effort for each kind of request. */
 export const TASK_OPTIONS: Record<AITask, { maxTokens: number; reasoning?: 'low' | 'medium' | 'high' }> = {
@@ -42,7 +65,8 @@ TASK FIELDS
   Split things joined by "and" when they are separate actions. Merge duplicates.
   Leave times out of the text; they belong in "when".
 - FACTS FOR PRIORITY. The app ranks tasks from these facts, so report them carefully rather than deciding importance yourself:
-  - stakes: what skipping it would cost.
+  - area: which part of their life it belongs to, one of "study", "work", "business", "health", "family", "social", "money", "learning", "creative", "home".
+  - stakes: what skipping it would cost THIS person. Read ABOUT THIS PERSON: something in an area they rank first, or of the kind they hate to drop, costs them more than it would cost someone else. A test is high stakes for a student; a family errand matters more to someone who puts family first.
     "high"   a real consequence: money, a grade or exam, a job or opportunity, health, something legal or official, or letting down someone who depends on it.
     "medium" a personal goal or a small cost: the gym, calling family, an errand that only gets harder if it waits.
     "low"    nothing much happens if it waits a few days.
@@ -87,7 +111,7 @@ STEP 3 — CHECK before you answer
 - The language matches WRITE IN.
 
 Respond with JSON only:
-{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "stakes": "high"|"medium"|"low", "dueDay": string, "others": boolean, "stressed": boolean, "fixedTime": boolean, "optional": boolean, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
+{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "area": string, "stakes": "high"|"medium"|"low", "dueDay": string, "others": boolean, "stressed": boolean, "fixedTime": boolean, "optional": boolean, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
 
 const HINGLISH = /\b(hai|hain|hoon|hu|tha|thi|karna|karni|karo|karke|kar|raha|rahi|rahe|mujhe|mera|meri|nahi|nhi|kal|aaj|aur|bhi|ko|ka|ki|ke|se|pe|jana|lena|dena|kya|kyu|abhi|subah|shaam|baje|bhai|yaar|wala|hoga|chahiye)\b/gi
 
@@ -110,6 +134,7 @@ export function describeContext(thought: string, ctx: PlanContext): string {
     ctx.capacity
       ? `CAPACITY (average per day over the last ${ctx.capacity.days} active days): plans ${ctx.capacity.tasksPlanned} tasks, finishes ${ctx.capacity.tasksDone} tasks and about ${ctx.capacity.minutesDone} minutes of work; completion rate ${ctx.capacity.completionRate}%`
       : 'CAPACITY: not enough history yet',
+    describePerson(ctx.person),
     `WRITE IN: ${languageOf(thought)}`,
     `BRAIN DUMP:\n"""${thought.slice(0, 4000)}"""`,
   ]
@@ -188,6 +213,17 @@ const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slic
 const int = (v: unknown, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(Number(v)) || 0))
 const strings = (v: unknown, count: number, max: number): string[] => (Array.isArray(v) ? v.slice(0, count).map((x) => str(x, max)).filter(Boolean) : [])
 
+function parsePerson(p: any): PersonContext | null {
+  if (!p || typeof p !== 'object') return null
+  const pick = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => (allowed.includes(v as T) ? (v as T) : undefined)
+  const role = pick(p.role, ['student', 'working', 'both', 'own', 'other'] as const)
+  const hurts = pick(p.hurts, ['deadlines', 'people', 'goals', 'health'] as const)
+  const dayStyle = pick(p.dayStyle, ['hardest', 'quick', 'due'] as const)
+  const focus = strings(p.focus, 3, 12).filter((a) => a in AREA_NAMES)
+  if (!role || !hurts || !dayStyle || !focus.length) return null
+  return { role, focus, hurts, dayStyle, dailyHours: int(p.dailyHours, 1, 12) }
+}
+
 /** Returns a cleaned copy of the input with every field bounded, or null if it isn't usable. */
 export function parseInput<T extends AITask>(task: T, raw: any): AIInputs[T] | null {
   if (!raw || typeof raw !== 'object') return null
@@ -209,6 +245,7 @@ export function parseInput<T extends AITask>(task: T, raw: any): AIInputs[T] | n
         cap && typeof cap === 'object'
           ? { days: int(cap.days, 0, 99), tasksPlanned: Number(cap.tasksPlanned) || 0, tasksDone: Number(cap.tasksDone) || 0, minutesDone: int(cap.minutesDone, 0, 1440), completionRate: int(cap.completionRate, 0, 100) }
           : null,
+      person: parsePerson(c.person),
     }
     if (!ctx.targetDate) return null
     return { thought, ctx } as AIInputs[T]
