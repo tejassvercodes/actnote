@@ -1,6 +1,56 @@
+import { useEffect } from 'react'
 import type { Insights } from '../lib/insights'
-import { fromKey, weekdayShort } from '../lib/dates'
-import { Card, Header, SectionTitle } from '../components/ui'
+import { actions, type AppState } from '../lib/store'
+import { addDays, fromKey, weekdayShort } from '../lib/dates'
+import { coachLine, type CoachDay } from '../services/groqService'
+import { Card, Header, Icon, SectionTitle } from '../components/ui'
+
+/** The last two weeks, boiled down to what the coach needs. */
+function coachDays(state: AppState, today: string): CoachDay[] {
+  const out: CoachDay[] = []
+  for (let n = 14; n >= 1; n--) {
+    const key = addDays(today, -n)
+    const tasks = state.days[key]?.tasks ?? []
+    if (!tasks.length) continue
+    const high = tasks.filter((t) => t.priority === 'high')
+    out.push({
+      day: weekdayShort(key),
+      planned: tasks.length,
+      done: tasks.filter((t) => t.done).length,
+      highPlanned: high.length,
+      highDone: high.filter((t) => t.done).length,
+      minutesPlanned: tasks.reduce((a, t) => a + t.minutes, 0),
+      minutesDone: tasks.filter((t) => t.done).reduce((a, t) => a + t.minutes, 0),
+      pushed: tasks.filter((t) => !t.done && t.carried > 0).map((t) => t.text).slice(0, 3),
+    })
+  }
+  return out
+}
+
+const COACH_MIN_DAYS = 3
+let coachBusy = false
+
+/** One AI sentence about the user's own pattern, refreshed once a day. */
+function Coach({ state, streak, today }: { state: AppState; streak: number; today: string }) {
+  const days = coachDays(state, today)
+  const enough = days.length >= COACH_MIN_DAYS
+  const fresh = state.coach?.week === today
+  useEffect(() => {
+    if (!enough || fresh || coachBusy) return
+    coachBusy = true
+    coachLine(days, streak)
+      .then((r) => actions.setCoach(r.text, today))
+      .finally(() => (coachBusy = false))
+  }, [enough, fresh, today])
+
+  const text = !enough ? `Your coach needs ${COACH_MIN_DAYS} days of tasks to spot your pattern. ${days.length} so far.` : (state.coach?.text ?? 'Reading your last two weeks…')
+  return (
+    <div className="glass-lite mb-4 flex items-start gap-3 rounded-2xl px-4 py-3">
+      <Icon name="sparkle" size={17} fill className="mt-0.5 shrink-0 text-accent" />
+      <p className="text-[13.5px] leading-snug text-ink">{text}</p>
+    </div>
+  )
+}
 
 const HEAT = [
   { bg: 'var(--surface-alt)', opacity: 1 },
@@ -58,7 +108,7 @@ function Heatmap({ i, today }: { i: Insights; today: string }) {
   )
 }
 
-export default function ProgressScreen({ insights: i, today }: { insights: Insights; today: string }) {
+export default function ProgressScreen({ state, insights: i, today }: { state: AppState; insights: Insights; today: string }) {
   const delta = i.lastWeek.planned > 0 && i.thisWeek.planned > 0 ? i.thisWeek.rate - i.lastWeek.rate : null
 
   return (
@@ -84,6 +134,8 @@ export default function ProgressScreen({ insights: i, today }: { insights: Insig
           </div>
         </div>
       </Card>
+
+      <Coach state={state} streak={i.streak} today={today} />
 
       {/* This week */}
       <Card className="mb-4">

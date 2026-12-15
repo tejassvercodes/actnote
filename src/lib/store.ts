@@ -440,6 +440,7 @@ export const actions = {
     capturedOn: string,
     payload: { tasks: Task[]; thought: string; headline?: string; letGo?: string[]; oneThingId?: string; quote?: string; later?: { date: string; task: Task }[] },
     merge: boolean,
+    seal: boolean,
   ) {
     update((d) => {
       const day = ensureDay(d, targetDate)
@@ -464,8 +465,8 @@ export const actions = {
       const lead = day.tasks.findIndex((t) => t.id === day.oneThingId)
       if (lead > 0) day.tasks.unshift(day.tasks.splice(lead, 1)[0])
       day.plannedAt = now().getTime()
-      // A plan made for the same day has nothing to hide; one made for tomorrow is sealed.
-      day.openedAt = targetDate === capturedOn ? day.plannedAt : undefined
+      // Only a plan made at night with the daytime lock on is sealed until morning.
+      day.openedAt = seal ? undefined : day.plannedAt
       day.briefSeen = Boolean(day.openedAt)
       day.restRevealed = false
       day.completedAt = undefined

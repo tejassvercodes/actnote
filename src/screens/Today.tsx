@@ -4,7 +4,7 @@ import { ReorderList, type HandleProps } from '../components/Reorder'
 import { addDays, formatMinutes, isCaptureOpen, logicalKey, partOfDay, prettyDate } from '../lib/dates'
 import { smartTrim } from '../services/groqService'
 import { haptic } from '../lib/native'
-import { Btn, Confetti, Dialog, DurationPicker, Header, Icon, PRIORITY_META, PriorityPicker, Ring, Sheet, StreakChip } from '../components/ui'
+import { Btn, Confetti, Dialog, DurationPicker, Header, Icon, PRIORITY_META, PriorityPicker, Ring, Segmented, Sheet, StreakChip } from '../components/ui'
 
 // ─── Task row ─────────────────────────────────────────────────────────────────
 
@@ -221,9 +221,13 @@ const SECTIONS: Priority[] = ['high', 'medium', 'low']
 
 const GREETING = { morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening', night: 'Still up?' }
 
-export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, onNavigate }: { state: AppState; time: Date; streak: number; addOpen: boolean; setAddOpen: (v: boolean) => void; onNavigate: (s: 'night' | 'progress') => void }) {
+export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, tomorrow, setTomorrow, onNavigate }: { state: AppState; time: Date; streak: number; addOpen: boolean; setAddOpen: (v: boolean) => void; tomorrow: boolean; setTomorrow: (v: boolean) => void; onNavigate: (s: 'night' | 'progress') => void }) {
   const today = logicalKey(time)
-  const day: DayRecord = state.days[today] ?? { date: today, tasks: [], focusMinutes: 0 }
+  // With the daytime lock off nothing is sealed, so tomorrow's list can be opened now.
+  const canPeek = !state.settings.daytimeLock
+  const ahead = canPeek && tomorrow
+  const date = ahead ? addDays(today, 1) : today
+  const day: DayRecord = state.days[date] ?? { date, tasks: [], focusMinutes: 0 }
   // Tasks stay in the order the user has put them in.
   const tasks = day.tasks
   const open = tasks.filter((t) => !t.done)
@@ -240,7 +244,7 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
       if (id.startsWith('§')) section = id.slice(1) as Priority
       else placed.push({ id, priority: section })
     }
-    actions.arrange(today, placed)
+    actions.arrange(date, placed)
   }
 
   const [editing, setEditing] = useState<string | null>(null)
@@ -250,19 +254,19 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
   const editingTask = day.tasks.find((t) => t.id === editing)
 
   // Celebrate the moment the last task gets ticked.
-  const wasComplete = useRef(Boolean(day.completedAt))
+  const seen = useRef({ date, complete: Boolean(day.completedAt) })
   useEffect(() => {
-    if (day.completedAt && !wasComplete.current) {
+    if (seen.current.date === date && day.completedAt && !seen.current.complete) {
       setCelebrate(true)
       haptic('success')
     }
-    wasComplete.current = Boolean(day.completedAt)
-  }, [day.completedAt])
+    seen.current = { date, complete: Boolean(day.completedAt) }
+  }, [date, day.completedAt])
 
   // Unfinished work from the last couple of days.
   let carryFrom: string | null = null
   let carryTasks: Task[] = []
-  if (!day.carryResolved) {
+  if (!ahead && !day.carryResolved) {
     for (let i = 1; i <= 3 && !carryFrom; i++) {
       const key = addDays(today, -i)
       const left = state.days[key]?.tasks.filter((t) => !t.done) ?? []
@@ -278,7 +282,7 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
   const planTonight = state.settings.daytimeLock && captureOpen && !tomorrowPlanned
   const toggle = (id: string) => {
     haptic()
-    actions.toggleTask(today, id)
+    actions.toggleTask(date, id)
   }
 
   return (
@@ -288,8 +292,13 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
           <StreakChip streak={streak} onClick={() => onNavigate('progress')} />
         </Header>
 
-        <p className="text-[13px] text-dim">{prettyDate(today)}</p>
-        <h1 className="mb-5 font-display text-[28px] font-extrabold leading-tight tracking-tight text-ink">{day.headline || GREETING[partOfDay(time)]}</h1>
+        {canPeek && (
+          <div className="mb-4">
+            <Segmented options={[{ value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }]} value={ahead ? 'tomorrow' : 'today'} onChange={(v) => setTomorrow(v === 'tomorrow')} />
+          </div>
+        )}
+        <p className="text-[13px] text-dim">{prettyDate(date)}</p>
+        <h1 className="mb-5 font-display text-[28px] font-extrabold leading-tight tracking-tight text-ink">{day.headline || (ahead ? 'Tomorrow' : GREETING[partOfDay(time)])}</h1>
 
         {tasks.length > 0 && (
           <div className="mb-4 flex items-center gap-4 rounded-3xl glass-lite p-4">
@@ -300,7 +309,7 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
             </Ring>
             <div className="min-w-0">
               <p className="font-display text-[16px] font-bold text-ink">{open.length ? `${open.length} to go` : 'Mission complete 🎉'}</p>
-              <p className="text-[13px] text-dim">{open.length ? `About ${formatMinutes(minutesLeft)} of work left` : 'Everything on today’s list is done.'}</p>
+              <p className="text-[13px] text-dim">{open.length ? `About ${formatMinutes(minutesLeft)} of work left` : 'Everything on this list is done.'}</p>
             </div>
           </div>
         )}
@@ -315,8 +324,8 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
               <circle cx="60" cy="58" r="14" fill="var(--accent)" />
               <rect x="14" y="75" width="92" height="3" rx="1.5" fill="var(--line)" />
             </svg>
-            <h2 className="font-display text-[19px] font-bold text-ink">No mission for today</h2>
-            <p className="mt-2 max-w-[270px] text-[14px] leading-relaxed text-dim">{captureOpen ? 'Add a task by hand, or do tonight’s brain dump and wake up to a plan.' : 'Add what you need to do by hand. Tonight, dump your thoughts and tomorrow plans itself.'}</p>
+            <h2 className="font-display text-[19px] font-bold text-ink">{ahead ? 'Nothing planned for tomorrow yet' : 'No mission for today'}</h2>
+            <p className="mt-2 max-w-[270px] text-[14px] leading-relaxed text-dim">{canPeek ? 'Speak or type a brain dump on the Night tab and the tasks appear here, or add one by hand.' : captureOpen ? 'Add a task by hand, or do tonight’s brain dump and wake up to a plan.' : 'Add what you need to do by hand. Tonight, dump your thoughts and tomorrow plans itself.'}</p>
             <Btn className="mt-5" onClick={() => setAddOpen(true)}>
               <Icon name="plus" size={18} /> Add a task
             </Btn>
@@ -399,9 +408,9 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
       {addOpen && (
         <Sheet onClose={() => setAddOpen(false)} title="Add a task">
           <TaskForm
-            submitLabel="Add to today"
+            submitLabel={ahead ? 'Add to tomorrow' : 'Add to today'}
             onSubmit={(v) => {
-              actions.addTask(today, v.text, v.priority, v.minutes)
+              actions.addTask(date, v.text, v.priority, v.minutes)
               setAddOpen(false)
               haptic()
             }}
@@ -412,7 +421,7 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
       {editingTask && (
         <TaskSheet
           task={editingTask}
-          date={today}
+          date={date}
           onClose={() => setEditing(null)}
         />
       )}

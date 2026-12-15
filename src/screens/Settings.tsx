@@ -8,7 +8,7 @@ import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
 
 export const APP_VERSION = '1.0.0'
 
-function Row({ icon, label, sub, children }: { icon: string; label: string; sub?: string; children?: ReactNode }) {
+function Row({ icon, label, sub, below, children }: { icon: string; label: string; sub?: string; /** Extra control on its own line under the label, so it can never collide with the switch. */ below?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-3 py-3.5">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-alt text-accent">
@@ -17,6 +17,7 @@ function Row({ icon, label, sub, children }: { icon: string; label: string; sub?
       <div className="min-w-0 flex-1">
         <p className="text-[15px] font-medium leading-snug text-ink">{label}</p>
         {sub && <p className="mt-0.5 text-[12px] leading-snug text-dim">{sub}</p>}
+        {below && <div className="mt-2">{below}</div>}
       </div>
       {children && <div className="shrink-0">{children}</div>}
     </div>
@@ -126,31 +127,23 @@ export default function SettingsScreen({ state }: { state: AppState }) {
         <p className="mb-6 text-[13px] text-dim">Tune NightNote to your rhythm</p>
 
         <Group title="Your rhythm">
-          <Row icon="moon" label="Brain dump opens" sub="Start of your evening window">
-            <TimeInput label="Brain dump opens at" value={s.captureOpensAt} onChange={(v) => set({ captureOpensAt: v })} />
-          </Row>
-          <Row icon="lock" label="Daytime lock" sub={s.daytimeLock ? `No brain dumps before ${formatTime(s.captureOpensAt)} — you can still add tasks by hand` : 'Off: brain dumps work any time and go straight into today’s list'}>
+          <Row icon="moon" label="Brain dump opens" sub="Start of your evening window" below={<TimeInput label="Brain dump opens at" value={s.captureOpensAt} onChange={(v) => set({ captureOpensAt: v })} />} />
+          <Row icon="lock" label="Daytime lock" sub={s.daytimeLock ? `No brain dumps before ${formatTime(s.captureOpensAt)} — you can still add tasks by hand` : 'Off: the mic works any time, and tasks show up straight away — tomorrow’s too'}>
             <Toggle label="Daytime lock" value={s.daytimeLock} onChange={(v) => set({ daytimeLock: v })} />
           </Row>
           <Row icon="mic" label="Capture with">
-            <div className="w-32">
+            <div className="w-[116px]">
               <Segmented options={[{ value: 'Voice', label: 'Voice' }, { value: 'Text', label: 'Text' }]} value={s.inputMode} onChange={(v) => set({ inputMode: v })} />
             </div>
           </Row>
         </Group>
 
         <Group title="Reminders">
-          <Row icon="bell" label="Night reminder">
-            <div className="flex items-center gap-2">
-              {s.reminderOn && <TimeInput label="Night reminder time" value={s.reminderTime} onChange={(v) => set({ reminderTime: v })} />}
-              <Toggle label="Night reminder" value={s.reminderOn} onChange={(v) => setReminder({ reminderOn: v }, v)} />
-            </div>
+          <Row icon="bell" label="Night reminder" sub={s.reminderOn ? undefined : 'Off'} below={s.reminderOn ? <TimeInput label="Night reminder time" value={s.reminderTime} onChange={(v) => set({ reminderTime: v })} /> : undefined}>
+            <Toggle label="Night reminder" value={s.reminderOn} onChange={(v) => setReminder({ reminderOn: v }, v)} />
           </Row>
-          <Row icon="sun" label="Morning mission">
-            <div className="flex items-center gap-2">
-              {s.morningOn && <TimeInput label="Morning mission time" value={s.morningTime} onChange={(v) => set({ morningTime: v })} />}
-              <Toggle label="Morning mission" value={s.morningOn} onChange={(v) => setReminder({ morningOn: v }, v)} />
-            </div>
+          <Row icon="sun" label="Morning mission" sub={s.morningOn ? undefined : 'Off'} below={s.morningOn ? <TimeInput label="Morning mission time" value={s.morningTime} onChange={(v) => set({ morningTime: v })} /> : undefined}>
+            <Toggle label="Morning mission" value={s.morningOn} onChange={(v) => setReminder({ morningOn: v }, v)} />
           </Row>
           <Row icon="clock" label="Midday nudge" sub="1:30 PM, only if tasks are still open">
             <Toggle label="Midday nudge" value={s.middayNudge} onChange={(v) => setReminder({ middayNudge: v }, v)} />
@@ -167,11 +160,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
         </Group>
 
         <Group title="Appearance">
-          <Row icon="palette" label="Day theme">
-            <div className="w-44">
-              <Segmented options={[{ value: 'system', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} value={s.theme} onChange={(v) => set({ theme: v })} />
-            </div>
-          </Row>
+          <Row icon="palette" label="Day theme" below={<Segmented options={[{ value: 'system', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} value={s.theme} onChange={(v) => set({ theme: v })} />} />
         </Group>
 
         <Group title="Intelligence">

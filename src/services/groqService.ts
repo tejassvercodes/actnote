@@ -24,14 +24,15 @@ export interface Mission {
 // Best first. A model that is unavailable, rate-limited or returns nothing is skipped.
 const CANDIDATE_MODELS = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']
 
-let activeModel = (() => {
-  try {
-    const stored = localStorage.getItem('GROQ_ACTIVE_MODEL')
-    return stored && CANDIDATE_MODELS.includes(stored) ? stored : CANDIDATE_MODELS[0]
-  } catch {
-    return CANDIDATE_MODELS[0]
-  }
-})()
+/** Models that just failed are tried last for a short while, then get their place back. */
+const coolingUntil = new Map<string, number>()
+let lastModel = CANDIDATE_MODELS[0]
+
+function modelOrder(): string[] {
+  const now = Date.now()
+  const ready = CANDIDATE_MODELS.filter((m) => (coolingUntil.get(m) ?? 0) <= now)
+  return [...ready, ...CANDIDATE_MODELS.filter((m) => !ready.includes(m))]
+}
 
 type Message = { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -66,18 +67,19 @@ async function callAI(messages: Message[], opts: { maxTokens?: number; temperatu
 
   const url = mode === 'proxy' ? getProxyUrl() : 'https://api.groq.com/openai/v1/chat/completions'
   const headers: Record<string, string> = mode === 'proxy' ? {} : { Authorization: `Bearer ${getApiKey()}` }
-  const models = [activeModel, ...CANDIDATE_MODELS.filter((m) => m !== activeModel)]
+  const models = modelOrder()
   let lastError: Error = new AIError('The AI did not respond.', 'UNKNOWN')
 
   for (const model of models) {
     const reasoning = opts.reasoning && model.startsWith('openai/gpt-oss') ? { reasoning_effort: opts.reasoning } : {}
-    const res = await postJSON(url, { model, messages, temperature: opts.temperature ?? 0.25, max_tokens: opts.maxTokens ?? 1500, response_format: { type: 'json_object' }, ...reasoning }, headers)
+    const res = await postJSON(url, { model, messages, temperature: opts.temperature ?? 0.15, max_tokens: opts.maxTokens ?? 1500, response_format: { type: 'json_object' }, ...reasoning }, headers)
     if (!res.ok) {
       const body = await res.json().catch(() => null)
       const msg: string = body?.error?.message || `AI service returned ${res.status}`
       if (res.status === 401) throw new AIError('That API key was rejected.', 'INVALID_KEY')
       lastError = res.status === 429 ? new AIError('AI is busy right now (rate limit).', 'RATE_LIMIT') : new AIError(msg, `HTTP_${res.status}`)
       // Rate limits are per model, and a model can be retired or reject JSON mode: try the next one.
+      coolingUntil.set(model, Date.now() + (res.status === 429 ? 60_000 : 10 * 60_000))
       continue
     }
     const data = await res.json().catch(() => null)
@@ -89,17 +91,62 @@ async function callAI(messages: Message[], opts: { maxTokens?: number; temperatu
       lastError = new AIError('The AI returned an answer that could not be read.', 'BAD_JSON')
       continue
     }
-    if (model !== activeModel) {
-      activeModel = model
-      try {
-        localStorage.setItem('GROQ_ACTIVE_MODEL', model)
-      } catch {
-        /* ignore */
-      }
-    }
+    lastModel = model
     return parsed
   }
   throw lastError
+}
+
+// ─── Coach ────────────────────────────────────────────────────────────────────
+
+export interface CoachDay {
+  day: string
+  planned: number
+  done: number
+  highPlanned: number
+  highDone: number
+  minutesPlanned: number
+  minutesDone: number
+  /** Unfinished tasks that had already been pushed from an earlier day. */
+  pushed: string[]
+}
+
+const COACH_PROMPT = `You are the coach inside a daily planning app. You get this person's recent days: what they planned and what they finished.
+Find the ONE pattern that most decides whether they finish things, and tell them what to do differently tomorrow.
+Patterns worth naming: one task pushed day after day; days with more than a certain number of tasks never get finished; the most important task gets done and little else; a big gap between hours planned and hours finished.
+Rules:
+- One sentence, 26 words at most, in plain English, spoken to them as "you". Shape: what keeps happening, with its number, then the one change to make tomorrow.
+- Only say what the data shows. Do not guess at times of day or reasons.
+- It must use a real number, weekday or task name from the data. Never invent one.
+- Write the way a friend talks: "2 hours", not "120 min"; never use data labels or field names.
+- No praise, no filler, no generic advice like "stay focused" or "prioritise".
+Return JSON: {"insight": string}`
+
+/** One sentence about the user's own pattern, or a plain summary when AI is unavailable. */
+export async function coachLine(days: CoachDay[], streak: number): Promise<{ text: string; usedAI: boolean }> {
+  const planned = days.reduce((a, d) => a + d.planned, 0)
+  const done = days.reduce((a, d) => a + d.done, 0)
+  const local = `You finish about ${Math.round((done / Math.max(1, planned)) * 100)}% of what you plan, roughly ${Math.round(done / Math.max(1, days.length))} of ${Math.round(planned / Math.max(1, days.length))} tasks a day.`
+  const summary = [
+    `Current streak: ${streak} days.`,
+    ...days.map(
+      (d) =>
+        `${d.day}: planned ${d.planned} tasks (${d.minutesPlanned} min), finished ${d.done} (${d.minutesDone} min); most important tasks finished ${d.highDone} of ${d.highPlanned}${d.pushed.length ? `; left undone again after being pushed: ${d.pushed.join(', ')}` : ''}`,
+    ),
+  ].join('\n')
+  try {
+    const parsed = await callAI(
+      [
+        { role: 'system', content: COACH_PROMPT },
+        { role: 'user', content: summary },
+      ],
+      { maxTokens: 900, reasoning: 'medium' },
+    )
+    const text = cleanText(parsed?.insight, 200)
+    return text ? { text, usedAI: true } : { text: local, usedAI: false }
+  } catch {
+    return { text: local, usedAI: false }
+  }
 }
 
 function parseJSON(raw: string): any {
@@ -144,7 +191,7 @@ export async function testConnection(): Promise<{ ok: boolean; message: string }
   if (mode === 'local') return { ok: false, message: 'On-device planner (no AI key)' }
   try {
     await callAI([{ role: 'user', content: 'Reply with the JSON object {"status":"ok"}' }], { maxTokens: 400 })
-    return { ok: true, message: `Connected · ${activeModel.split('/').pop()}` }
+    return { ok: true, message: `Connected · ${lastModel.split('/').pop()}` }
   } catch (e: any) {
     return { ok: false, message: e?.message || 'Could not reach the AI' }
   }
@@ -192,7 +239,8 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
   const later: Mission['later'] = []
   const letGo: string[] = []
   const spoken = new Map<string, string>()
-  const known = new Set([...(ctx?.existing ?? []), ...(ctx?.pending.map((p) => p.text) ?? [])].map((t) => t.toLowerCase()))
+  // Only what is already on the plan day is skipped; unfinished work from earlier days that the user names again is planned.
+  const known = new Set((ctx?.existing ?? []).map((t) => t.toLowerCase()))
 
   for (const part of parts) {
     if (WORRY.test(part)) {
@@ -268,32 +316,34 @@ Go through the brain dump from start to finish and list every separate thing the
   "event"  an appointment or commitment at a set time or on a set day
   "idea"   something optional or someday ("maybe", "if I have time", "I should start…")
   "worry"  a feeling, a fear, or something outside their control
-  "known"  already listed under ALREADY PLANNED or STILL PENDING
+  "known"  already listed under ALREADY PLANNED (only that list; STILL PENDING items the user mentions again are "task")
 
 STEP 2 — PLAN
 Every inventory item must end up somewhere: "task", "event" and "idea" items become entries in "tasks" (ideas as "low"), "worry" items go to "letGo", and "known" items are left out unless the rule about pushed tasks below applies. Do not drop anything silently, and do not add anything that is not in the inventory.
 
 FAITHFULNESS
 - Never add steps, times, places or details the user did not give.
-- An appointment stays what it is ("Go to the dentist"), not "Prepare for the dentist".
+- An appointment stays what it is ("Go to the dentist"). Never turn it into "confirm", "prepare for" or "remember" the appointment.
 - Keep the user's own names and nouns.
 
 TASK FIELDS
 - text: an instruction that starts with a verb and can be finished in one sitting ("Submit the internship form", not "internship form submit karna hai" and not "I have to submit…").
   If something is big or vague ("work on the project", "study for the exam"), write the first concrete session ("Outline the three sections of the project report") and name the bigger goal in "note".
   Split things joined by "and" when they are separate actions. Merge duplicates.
+  Leave times out of the text; they belong in "when".
 - priority:
   "high" only when it is due on the plan day, someone is waiting on it, or the user stressed it (urgent, must, seriously, last date). Most days have exactly one high; never more than two. A routine like the gym is not high unless the user says so.
   "low" for ideas and optional things.
   "medium" for everything else.
 - minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
 - when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
-- note: one practical tip that makes starting easier, specific to this task, 12 words at most. No invented times or facts. If you have nothing specific, "".
-- dayOffset: 0 means the plan day. If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), use that day's index from CALENDAR; this is the usual case for events. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day ("test Wed").
-- A STILL PENDING task with timesPushed of 2 or more that the user brings up again: add it as a 10-minute first step ("Open the resume and fix just the first section").
+- note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
+- day and dayOffset: where the task goes. For the plan day, "day" is "" and "dayOffset" is 0.
+  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it.
+- STILL PENDING tasks are unfinished work from earlier days. When the user mentions one again, it goes into "tasks" for the plan day. If its timesPushed is 2 or more, write it as a 10-minute first step ("Open the resume and fix just the first section").
 
 CAPACITY
-- CAPACITY, when present, is what this person really finishes per day. If day 0 goes well past it, keep every task but make the least important ones "low", and say so in "realityCheck": one friendly, honest sentence that uses the real numbers. Otherwise "realityCheck" is "".
+- CAPACITY, when present, is what this person really finishes per day. If day 0 goes well past it, keep every task but make the least important ones "low".
 
 LET GO
 - One sentence per distinct worry, 3 at most. Do not just repeat the worry back. Give the user a real reason they can put it down tonight: that the plan already covers the part they control, that nothing can be done about it at this hour, or a truer way to see it. Short, warm, spoken to them as "you", no platitudes.
@@ -306,11 +356,55 @@ ALSO
 - "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
 
 LANGUAGE
-- Write "text", "note", "headline", "letGo" and "realityCheck" in the same language and script the user wrote in. If they wrote Hinglish (Hindi in Roman letters mixed with English), answer in Hinglish: "Internship form submit karo", "Mummy ko call karo", notes like "Portal khol ke pehle details bhar do". Do not translate into English. The same goes for any other language or mix.
+- Write "text", "note", "headline" and "letGo" in the language named under WRITE IN. That is the language of the brain dump, and nothing else decides it.
+- For Hinglish (Hindi in Roman letters mixed with English) that means "Internship form submit karo", "Mummy ko call karo", notes like "Portal khol ke pehle details bhar do", not an English translation.
+- For English it means plain English with no Hindi words at all.
 - JSON keys, "kind" and priority values stay in English.
 
 Respond with JSON only:
-{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string], "realityCheck": string}`
+{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
+
+const DAY_ABBR = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
+/**
+ * Models are good at spotting "on Saturday" and bad at counting days, so the
+ * weekday they name is turned into an offset here. Their own number is only
+ * used to tell this week from next ("next Monday").
+ */
+function offsetForDay(day: unknown, given: number, ctx: PlanContext): number | undefined {
+  if (typeof day !== 'string' || day.trim().length < 3) return undefined
+  const index = DAY_ABBR.indexOf(day.trim().toLowerCase().slice(0, 3))
+  if (index < 0) return undefined
+  const offset = (index - fromKey(ctx.targetDate).getDay() + 7) % 7
+  return given >= 7 && offset + 7 < ctx.calendar.length ? offset + 7 : offset
+}
+
+const HINGLISH = /\b(hai|hain|hoon|hu|tha|thi|karna|karni|karo|karke|kar|raha|rahi|rahe|mujhe|mera|meri|nahi|nhi|kal|aaj|aur|bhi|ko|ka|ki|ke|se|pe|jana|lena|dena|kya|kyu|abhi|subah|shaam|baje|bhai|yaar|wala|hoga|chahiye)\b/gi
+
+/** Which language the plan should be written in, decided here rather than left to the model. */
+function languageOf(thought: string): string {
+  if (/[^\u0000-\u024F\u2000-\u206F]/.test(thought.replace(/\p{Extended_Pictographic}/gu, ''))) return 'the same language and script as the brain dump'
+  const words = thought.trim().split(/\s+/).length
+  const hits = thought.match(HINGLISH)?.length ?? 0
+  if (hits >= 2 && hits / words > 0.08) return 'Hinglish (Hindi in Roman letters mixed with English), exactly as the user writes'
+  return 'English, or if the brain dump is in another language, that language'
+}
+
+/**
+ * If the model left an event on the plan day but its time cue names another weekday
+ * ("Thu 5 PM"), move it there. Deadlines ("due Fri", "test Wed") stay where they are.
+ */
+function eventDayFromWhen(task: Task, ctx: PlanContext): number {
+  const when = task.when?.toLowerCase() ?? ''
+  if (!when || /\b(due|by|before|test|exam|deadline|till|until)\b/.test(when)) return 0
+  const day = DAY_ABBR.findIndex((d) => new RegExp(`\\b${d}[a-z]*\\b`).test(when))
+  if (day < 0) return 0
+  const offset = (day - fromKey(ctx.targetDate).getDay() + 7) % 7
+  if (offset === 0) return 0
+  // The date now says which day it is, so the label only needs the time.
+  task.when = task.when!.replace(new RegExp(`\\b${DAY_ABBR[day]}[a-z]*\\b[\\s,]*`, 'i'), '').trim() || undefined
+  return offset
+}
 
 function describeContext(thought: string, ctx: PlanContext): string {
   const lines = [
@@ -322,6 +416,7 @@ function describeContext(thought: string, ctx: PlanContext): string {
     ctx.capacity
       ? `CAPACITY (average per day over the last ${ctx.capacity.days} active days): plans ${ctx.capacity.tasksPlanned} tasks, finishes ${ctx.capacity.tasksDone} tasks and about ${ctx.capacity.minutesDone} minutes of work; completion rate ${ctx.capacity.completionRate}%`
       : 'CAPACITY: not enough history yet',
+    `WRITE IN: ${languageOf(thought)}`,
     `BRAIN DUMP:\n"""${thought.slice(0, 4000)}"""`,
   ]
   return lines.join('\n\n')
@@ -329,12 +424,13 @@ function describeContext(thought: string, ctx: PlanContext): string {
 
 function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
   const raw: any[] = Array.isArray(parsed?.tasks) ? parsed.tasks : []
-  const known = new Set([...ctx.existing, ...ctx.pending.filter((p) => p.timesPushed < 2).map((p) => p.text)].map((t) => t.toLowerCase()))
+  const known = new Set(ctx.existing.map((t) => t.toLowerCase()))
   const mapped = raw.map((r) => {
     const task = toTask(r)
     if (!task || known.has(task.text.toLowerCase())) return null
     const offset = Math.round(Number(r?.dayOffset))
-    return { task, dayOffset: Number.isFinite(offset) && offset > 0 && offset < ctx.calendar.length ? offset : 0 }
+    const given = Number.isFinite(offset) && offset > 0 && offset < ctx.calendar.length ? offset : 0
+    return { task, dayOffset: offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx)) }
   })
 
   const tasks = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!.task).slice(0, 10)
@@ -356,7 +452,7 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
     quote: isVerbatim ? quote.slice(0, 160) : undefined,
     headline: cleanText(parsed?.headline, 60),
     letGo: Array.isArray(parsed?.letGo) ? (parsed.letGo.map((x: unknown) => cleanText(x, 200)).filter(Boolean) as string[]).slice(0, 3) : [],
-    realityCheck: guard ?? cleanText(parsed?.realityCheck, 220),
+    realityCheck: guard,
     usedAI: true,
   }
 }
@@ -369,7 +465,7 @@ export async function generateMission(thought: string, ctx: PlanContext): Promis
     { role: 'user', content: describeContext(thought, ctx) },
   ]
   try {
-    const mission = readMission(await callAI(messages, { maxTokens: 4000, reasoning: 'high' }), thought, ctx)
+    const mission = readMission(await callAI(messages, { maxTokens: 4000, reasoning: 'medium' }), thought, ctx)
     // An answer with nothing in it at all is a failed generation, not a real "nothing to do".
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
       const local = planLocally(thought, ctx)

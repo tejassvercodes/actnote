@@ -46,6 +46,8 @@ export default function App() {
     return eveningDue ? 'night' : 'today'
   })
   const [addOpen, setAddOpen] = useState(false)
+  // With the daytime lock off, the Today tab can also show tomorrow's list.
+  const [tomorrowView, setTomorrowView] = useState(false)
 
   const insights = useMemo(() => computeInsights(state, today), [state, today])
   const nightLocked = isNightLocked(state, time)
@@ -57,6 +59,7 @@ export default function App() {
 
   useEffect(() => {
     rollover()
+    setTomorrowView(false)
   }, [today])
 
   useEffect(() => {
@@ -117,11 +120,14 @@ export default function App() {
                 setAddOpen(true)
               }}
               onOpenProgress={() => go('progress')}
-              onGoToday={() => go('today')}
+              onGoToday={(tomorrow) => {
+                setTomorrowView(tomorrow)
+                go('today')
+              }}
             />
           )}
-          {screen === 'today' && <TodayScreen state={state} time={time} streak={insights.streak} addOpen={addOpen} setAddOpen={setAddOpen} onNavigate={go} />}
-          {screen === 'progress' && <ProgressScreen insights={insights} today={today} />}
+          {screen === 'today' && <TodayScreen state={state} time={time} streak={insights.streak} addOpen={addOpen} setAddOpen={setAddOpen} tomorrow={tomorrowView} setTomorrow={setTomorrowView} onNavigate={go} />}
+          {screen === 'progress' && <ProgressScreen state={state} insights={insights} today={today} />}
           {screen === 'settings' && <SettingsScreen state={state} />}
         </main>
 
