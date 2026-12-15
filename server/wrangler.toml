@@ -1,0 +1,36 @@
+# NightNote AI server (Cloudflare Worker). See server/README.md.
+name = "nightnote-ai"
+main = "worker.ts"
+compatibility_date = "2025-12-01"
+workers_dev = true
+
+# Bundle the privacy-policy HTML as text so /privacy can serve it.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+# Settings. GROQ_API_KEY is a secret (`wrangler secret put GROQ_API_KEY`), never here.
+# CONTACT_EMAIL is filled in by `npm run server:deploy` from VITE_CONTACT_EMAIL.
+[vars]
+GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
+AI_MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
+AI_TIMEOUT_MS = "30000"
+MAX_BODY_BYTES = "24000"
+# The app runs at https://localhost on Android; the dev server is http://localhost:3000.
+ALLOWED_ORIGINS = "https://localhost,http://localhost:3000"
+CONTACT_EMAIL = ""
+
+# How often one phone (and one network address) may call the AI. Period must be 10 or 60 seconds.
+[[ratelimits]]
+name = "INSTALL_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "IP_LIMITER"
+namespace_id = "1002"
+simple = { limit = 40, period = 60 }
+
+[observability]
+enabled = true

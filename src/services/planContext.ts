@@ -1,23 +1,8 @@
 import type { AppState } from '../lib/store'
 import { addDays, fromKey } from '../lib/dates'
+import type { PlanContext } from '../ai/types'
 
-/** Everything the planner knows about the user besides tonight's brain dump. */
-export interface PlanContext {
-  /** The day being planned (YYYY-MM-DD). */
-  targetDate: string
-  /** True when the plan is for today rather than tomorrow. */
-  isToday: boolean
-  /** e.g. "Sunday 8:15 PM" */
-  nowLabel: string
-  /** Index 0 is the plan day; lets the model place "on Thursday" on the right date. */
-  calendar: string[]
-  /** Unfinished tasks already sitting on the plan day. */
-  existing: string[]
-  /** Unfinished tasks from the last few days that will be offered as carry-over. */
-  pending: { text: string; timesPushed: number }[]
-  /** What the user actually gets through in a day, from their own history. Null until there is enough of it. */
-  capacity: { days: number; tasksPlanned: number; tasksDone: number; minutesDone: number; completionRate: number } | null
-}
+export type { PlanContext }
 
 const CALENDAR_DAYS = 14
 

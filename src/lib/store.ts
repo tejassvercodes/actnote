@@ -61,6 +61,8 @@ export interface Settings {
   middayNudge: boolean
   inputMode: 'Voice' | 'Text'
   theme: 'system' | 'light' | 'dark'
+  /** Off: nothing is sent to the AI; everything is planned on the phone. */
+  aiEnabled: boolean
 }
 
 export interface AppState {
@@ -87,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   middayNudge: true,
   inputMode: 'Voice',
   theme: 'system',
+  aiEnabled: true,
 }
 
 const STORAGE_KEY = 'nightnote.v2'

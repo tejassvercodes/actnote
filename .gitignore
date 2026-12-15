@@ -18,3 +18,8 @@ android/app/build
 android/build
 android/.gradle
 android/local.properties
+
+# AI server: local secrets and wrangler state
+server/.dev.vars
+.wrangler
+server/.wrangler

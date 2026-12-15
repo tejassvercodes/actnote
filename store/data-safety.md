@@ -1,0 +1,57 @@
+# Google Play — Data safety answers for NightNote 1.0.0
+
+Copy these into **Play Console › App content › Data safety**. They describe what the
+app actually does (checked against the code on 15 Dec 2026). If the app changes how
+it handles data, update this file and the form together.
+
+## How NightNote handles data, in one paragraph
+
+Tasks, brain dumps, streaks and settings are stored only on the phone. There are no
+accounts, no analytics and no ads. When AI planning is on, the brain-dump text (and the
+task list for Smart Trim, and a daily summary of task names and counts for the Progress
+coach line) is sent over HTTPS to the developer's AI server, which forwards it to Groq to
+generate the plan and returns the answer. Neither the server nor the developer stores it;
+the server logs only the kind of request, its status, the model and how long it took.
+Users can switch AI off in Settings, and then nothing leaves the phone.
+
+## Form answers
+
+**Does your app collect or share any of the required user data types?** Yes
+
+**Is all of the user data collected by your app encrypted in transit?** Yes (HTTPS only)
+
+**Do you provide a way for users to request that their data is deleted?** Yes
+- Data lives on the device; Settings › Delete all data removes it, and so does uninstalling.
+- The AI server keeps nothing to delete.
+
+### Data types
+
+| Category › type | Collected | Shared | Processed ephemerally | Required or optional | Purpose |
+|---|---|---|---|---|---|
+| App activity › Other user-generated content | Yes | No | **Yes** | Optional (AI can be turned off in Settings) | App functionality |
+
+Everything else: **not collected**. In particular:
+- **Audio** — not collected. Voice is turned into text by the phone's own speech service; the app never records, stores or sends audio.
+- **Personal info, location, contacts, photos, files, health, financial info** — not collected.
+- **Device or other IDs** — not collected. The random install ID sent to the AI server is used only to limit how often one phone can call it, isn't linked to the person, and isn't stored.
+- **App info and performance (crash logs, diagnostics)** — not collected by the app. (Play Console's own Android vitals don't count.)
+
+### Why "Shared: No"
+
+Groq processes the text as the developer's service provider, to produce the plan and
+nothing else. Google's form treats a transfer to a service provider acting on your behalf
+as collection, not sharing. If Google's reviewer asks, the in-app consent line (onboarding)
+and the privacy policy both name Groq.
+
+## Other App content answers
+
+- **Privacy policy URL:** the value of `VITE_PRIVACY_URL` (the AI server serves it at `/privacy`).
+- **Ads:** No.
+- **App access:** All functionality is available without special access (no login).
+- **Content rating:** Everyone. No user-to-user communication, no user-generated content shared with others, no location sharing, no purchases.
+- **Target audience:** 13 and over (keeps the app out of the Families / children's programme).
+- **News app / health app / financial features / government app:** No.
+- **Permissions declared:**
+  - `RECORD_AUDIO` — voice capture of the user's own notes, only while they tap the mic.
+  - `POST_NOTIFICATIONS` — the night reminder, morning mission and midday nudge the user switches on.
+  - No exact alarms (`SCHEDULE_EXACT_ALARM` is removed from the manifest).

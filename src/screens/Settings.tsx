@@ -179,10 +179,21 @@ export default function SettingsScreen({ state }: { state: AppState }) {
         </Group>
 
         <Group title="Intelligence">
+          <Row icon="sparkle" label="AI planning" sub={s.aiEnabled ? 'Your brain dump is sent to Groq to make your plan, only when you press Generate. Nothing is stored.' : 'Off: everything is planned on this phone and nothing is sent anywhere.'}>
+            <Toggle
+              label="AI planning"
+              value={s.aiEnabled}
+              onChange={(v) => {
+                set({ aiEnabled: v })
+                setTimeout(runTest, 0)
+              }}
+            />
+          </Row>
           <Row icon="bolt" label="AI planner" sub={testing ? 'Checking…' : aiStatus?.message}>
             <div className="flex items-center gap-2">
               <span className={`h-2.5 w-2.5 rounded-full ${testing ? 'bg-dim' : aiStatus?.ok ? 'bg-good' : mode === 'local' ? 'bg-p-medium' : 'bg-bad'}`} />
-              {mode !== 'proxy' && (
+              {/* Store builds use your AI server; only builds without one offer a personal key. */}
+              {!env.aiUrl && s.aiEnabled && (
                 <Btn size="sm" variant="ghost" onClick={() => setSheet('ai')}>
                   {getUserKey() ? 'Change key' : 'Add key'}
                 </Btn>

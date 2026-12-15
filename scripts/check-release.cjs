@@ -34,6 +34,29 @@ async function main() {
   const privacyUrl = env.VITE_PRIVACY_URL?.trim() || ''
   if (!isHttps(privacyUrl) || isLocal(privacyUrl)) fail('VITE_PRIVACY_URL must be the public https address of your privacy policy. Set it in .env.production.')
 
+  // ── The live server and policy page must actually answer ──
+  const reach = async (url) => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+      return { ok: res.ok, status: res.status, body: await res.text() }
+    } catch (e) {
+      return { ok: false, status: 0, body: String(e?.cause?.code || e?.message || e) }
+    }
+  }
+  if (aiUrl && isHttps(aiUrl) && !isLocal(aiUrl)) {
+    const health = await reach(`${aiUrl.replace(/\/+$/, '')}/health`)
+    let ok = false
+    try {
+      ok = health.ok && JSON.parse(health.body).ok === true
+    } catch {}
+    if (!ok) fail(`The AI server at ${aiUrl} is not ready (${health.status ? 'HTTP ' + health.status : health.body}).\n    Deploy it with \`npm run server:deploy\` and set its key with \`npm run server:key\`.`)
+  }
+  if (privacyUrl && isHttps(privacyUrl) && !isLocal(privacyUrl)) {
+    const page = await reach(privacyUrl)
+    if (!page.ok) fail(`The privacy policy at ${privacyUrl} does not load (${page.status ? 'HTTP ' + page.status : page.body}).`)
+    else if (email && !page.body.includes(email)) fail(`The privacy policy at ${privacyUrl} doesn't show ${email}. Redeploy the server with \`npm run server:deploy\`.`)
+  }
+
   // ── The committed .env must never hold a secret ──
   const committed = fs.existsSync(path.join(root, '.env')) ? fs.readFileSync(path.join(root, '.env'), 'utf8') : ''
   if (/gsk_[A-Za-z0-9]{10,}/.test(committed) || /^\s*VITE_GROQ_API_KEY\s*=\s*\S/m.test(committed)) {

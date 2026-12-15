@@ -8,11 +8,16 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "format": "oxfmt",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "check:release": "node scripts/check-release.cjs",
+    "server:dev": "wrangler dev --config server/wrangler.toml --port 8787",
+    "server:login": "wrangler login",
+    "server:key": "wrangler secret put GROQ_API_KEY --config server/wrangler.toml",
+    "server:deploy": "tsc --noEmit -p server && node scripts/deploy-server.cjs",
+    "server:logs": "wrangler tail --config server/wrangler.toml",
     "android:sync": "vite build && cap sync android",
-    "android:apk": "tsc --noEmit && vite build && cap sync android && node scripts/gradle.cjs assembleDebug",
-    "release": "tsc --noEmit && vite build --mode production && node scripts/check-release.cjs && cap sync android && node scripts/gradle.cjs bundleRelease",
+    "android:apk": "npm run typecheck && vite build && cap sync android && node scripts/gradle.cjs assembleDebug",
+    "release": "npm run typecheck && vite build --mode production && node scripts/check-release.cjs && cap sync android && node scripts/gradle.cjs bundleRelease",
     "android:bundle": "npm run release",
     "assets": "node assets/render.cjs && capacitor-assets generate --android --iconBackgroundColor #0b1533 --iconBackgroundColorDark #0b1533 --splashBackgroundColor #0b1533 --splashBackgroundColorDark #0b1533"
   },
@@ -40,6 +45,7 @@
     "oxfmt": "^0.2.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
-    "vite": "^8.0.0"
+    "vite": "^8.0.0",
+    "wrangler": "^4.173.1"
   }
 }

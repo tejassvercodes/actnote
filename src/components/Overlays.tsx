@@ -3,6 +3,7 @@ import { actions, type AppState, type DayRecord } from '../lib/store'
 import { formatTime } from '../lib/dates'
 import { haptic, isNative, requestNotifications } from '../lib/native'
 import { Btn, Icon, useBackClose } from './ui'
+import { env } from '../config/env'
 
 // ─── Sealed message ───────────────────────────────────────────────────────────
 
@@ -168,6 +169,14 @@ export function Onboarding({ state }: { state: AppState }) {
         </div>
       ) : (
         <div>
+          <p className="mb-4 text-center text-[12.5px] leading-relaxed text-dim">
+            When you press Generate, your brain dump is sent to our AI service (Groq) to make your plan. It isn’t stored, and you can turn AI off in Settings.{' '}
+            {env.privacyUrl && (
+              <a href={env.privacyUrl} target="_blank" rel="noreferrer" className="text-accent underline">
+                Privacy policy
+              </a>
+            )}
+          </p>
           <Btn full size="lg" onClick={() => finish(true)}>
             {isNative ? 'Turn on reminders & start' : 'Start'}
           </Btn>

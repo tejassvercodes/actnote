@@ -1,0 +1,229 @@
+// Prompts and the messages built from them, shared by the app and the AI server.
+// The server owns these in release builds, so a prompt can be improved by
+// redeploying the server, with no Play Store update.
+//
+// No browser, React or app-state imports here: the Cloudflare Worker bundles this file.
+
+import type { AIInputs, AITask, ChatMessage, CoachDay, PlanContext, TrimTask } from './types'
+
+/** Output size and thinking effort for each kind of request. */
+export const TASK_OPTIONS: Record<AITask, { maxTokens: number; reasoning?: 'low' | 'medium' | 'high' }> = {
+  plan: { maxTokens: 4000, reasoning: 'medium' },
+  trim: { maxTokens: 1500 },
+  coach: { maxTokens: 900, reasoning: 'medium' },
+}
+
+// ─── Plan ─────────────────────────────────────────────────────────────────────
+
+export const PLANNER_PROMPT = `You are the planning engine inside NightNote. People use it late at night to empty their head, and they forget most of it by morning. Many of them procrastinate. Your job is to turn a messy brain dump into a plan they will actually do: short, honest, and in their own words.
+
+STEP 1 — INVENTORY (fill "inventory" before anything else)
+Go through the brain dump from start to finish and list every separate thing the user mentioned, in order, without skipping any. For each one give:
+- "said": their words for it, copied (a few words is enough)
+- "kind": one of
+  "task"   something to do on the plan day
+  "event"  an appointment or commitment at a set time or on a set day
+  "idea"   something optional or someday ("maybe", "if I have time", "I should start…")
+  "worry"  a feeling, a fear, or something outside their control
+  "known"  already listed under ALREADY PLANNED (only that list; STILL PENDING items the user mentions again are "task")
+
+STEP 2 — PLAN
+Every inventory item must end up somewhere: "task", "event" and "idea" items become entries in "tasks" (ideas as "low"), "worry" items go to "letGo", and "known" items are left out unless the rule about pushed tasks below applies. Do not drop anything silently, and do not add anything that is not in the inventory.
+
+FAITHFULNESS
+- Never add steps, times, places or details the user did not give.
+- An appointment stays what it is ("Go to the dentist"). Never turn it into "confirm", "prepare for" or "remember" the appointment.
+- Keep the user's own names and nouns.
+
+TASK FIELDS
+- text: an instruction that starts with a verb and can be finished in one sitting ("Submit the internship form", not "internship form submit karna hai" and not "I have to submit…").
+  If something is big or vague ("work on the project", "study for the exam"), write the first concrete session ("Outline the three sections of the project report") and name the bigger goal in "note".
+  Split things joined by "and" when they are separate actions. Merge duplicates.
+  Leave times out of the text; they belong in "when".
+- priority:
+  "high" only when it is due on the plan day, someone is waiting on it, or the user stressed it (urgent, must, seriously, last date). Most days have exactly one high; never more than two. A routine like the gym is not high unless the user says so.
+  "low" for ideas and optional things.
+  "medium" for everything else.
+- minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
+- when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
+- note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
+- day and dayOffset: where the task goes. For the plan day, "day" is "" and "dayOffset" is 0.
+  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it.
+- STILL PENDING tasks are unfinished work from earlier days. The app offers them to the user separately, so they are context, not part of the brain dump: one the user does not mention tonight is left out completely. One the user does mention again goes into "tasks" for the plan day, and if its timesPushed is 2 or more, write it as a 10-minute first step ("Open the resume and fix just the first section").
+
+CAPACITY
+- CAPACITY, when present, is what this person really finishes per day. If day 0 goes well past it, keep every task but make the least important ones "low".
+
+LET GO
+- One sentence per distinct worry, 3 at most. Do not just repeat the worry back. Give the user a real reason they can put it down tonight: that the plan already covers the part they control, that nothing can be done about it at this hour, or a truer way to see it. Short, warm, spoken to them as "you", no platitudes.
+  Bad: "You're scared you might never get a job."
+  Good: "Whether you get a job isn't decided tonight. The form you submit tomorrow is the part you control."
+
+ALSO
+- "headline": 3 to 6 words that name this particular day from its day-0 tasks only ("Form first, then gym"), never a generic title and never something scheduled for another day.
+- "oneThing": the index in "tasks" of the single day-0 task the user would most regret skipping.
+- "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
+
+LANGUAGE
+- Write "text", "note", "headline" and "letGo" in the language named under WRITE IN. That is the language of the brain dump, and nothing else decides it.
+- For Hinglish (Hindi in Roman letters mixed with English) that means "Internship form submit karo", "Mummy ko call karo", notes like "Portal khol ke pehle details bhar do", not an English translation.
+- For English it means plain English with no Hindi words at all.
+- JSON keys, "kind" and priority values stay in English.
+
+Respond with JSON only:
+{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
+
+const HINGLISH = /\b(hai|hain|hoon|hu|tha|thi|karna|karni|karo|karke|kar|raha|rahi|rahe|mujhe|mera|meri|nahi|nhi|kal|aaj|aur|bhi|ko|ka|ki|ke|se|pe|jana|lena|dena|kya|kyu|abhi|subah|shaam|baje|bhai|yaar|wala|hoga|chahiye)\b/gi
+
+/** Which language the plan should be written in, decided here rather than left to the model. */
+export function languageOf(thought: string): string {
+  if (/[^\u0000-\u024F\u2000-\u206F]/.test(thought.replace(/\p{Extended_Pictographic}/gu, ''))) return 'the same language and script as the brain dump'
+  const words = thought.trim().split(/\s+/).length
+  const hits = thought.match(HINGLISH)?.length ?? 0
+  if (hits >= 2 && hits / words > 0.08) return 'Hinglish (Hindi in Roman letters mixed with English), exactly as the user writes'
+  return 'English, or if the brain dump is in another language, that language'
+}
+
+export function describeContext(thought: string, ctx: PlanContext): string {
+  const lines = [
+    `PLAN DAY: ${ctx.calendar[0].replace(/^0: /, '')} (${ctx.isToday ? 'today — the user wants these tasks now' : 'tomorrow'})`,
+    `NOW: ${ctx.nowLabel}`,
+    `CALENDAR:\n${ctx.calendar.join('\n')}`,
+    `ALREADY PLANNED for the plan day: ${ctx.existing.length ? ctx.existing.join('; ') : 'nothing'}`,
+    `STILL PENDING from earlier days: ${ctx.pending.length ? JSON.stringify(ctx.pending) : 'nothing'}`,
+    ctx.capacity
+      ? `CAPACITY (average per day over the last ${ctx.capacity.days} active days): plans ${ctx.capacity.tasksPlanned} tasks, finishes ${ctx.capacity.tasksDone} tasks and about ${ctx.capacity.minutesDone} minutes of work; completion rate ${ctx.capacity.completionRate}%`
+      : 'CAPACITY: not enough history yet',
+    `WRITE IN: ${languageOf(thought)}`,
+    `BRAIN DUMP:\n"""${thought.slice(0, 4000)}"""`,
+  ]
+  return lines.join('\n\n')
+}
+
+// ─── Smart Trim ───────────────────────────────────────────────────────────────
+
+export const TRIM_PROMPT = `You lighten an overwhelmed person's task list inside NightNote.
+
+Rules:
+- Keep every "high" priority task, with the same id and text.
+- Cut the total minutes by 25–40%: shorten, merge or drop medium and low tasks. Prefer shortening a task to its first useful step over dropping it.
+- Never add new work.
+- Reuse the original "id" for tasks you keep or shorten; use "id": "" for a merged task.
+- Keep each task's "when" if it has one.
+- "note" says in under 10 words what changed (e.g. "Shortened to a first pass").
+- Write in the language the tasks are written in.
+
+Respond with JSON only:
+{"tasks": [{"id": string, "text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string}]}`
+
+// ─── Coach ────────────────────────────────────────────────────────────────────
+
+export const COACH_PROMPT = `You are the coach inside a daily planning app. You get this person's recent days: what they planned and what they finished.
+Find the ONE pattern that most decides whether they finish things, and tell them what to do differently tomorrow.
+Patterns worth naming: one task pushed day after day; days with more than a certain number of tasks never get finished; the most important task gets done and little else; a big gap between hours planned and hours finished.
+Rules:
+- One sentence, 26 words at most, in plain English, spoken to them as "you". Shape: what keeps happening, with its number, then the one change to make tomorrow.
+- Only say what the data shows. Do not guess at times of day or reasons.
+- It must use a real number, weekday or task name from the data. Never invent one.
+- Write the way a friend talks: "2 hours", not "120 min"; never use data labels or field names.
+- No praise, no filler, no generic advice like "stay focused" or "prioritise".
+Return JSON: {"insight": string}`
+
+export function coachSummary(days: CoachDay[], streak: number): string {
+  return [
+    `Current streak: ${streak} days.`,
+    ...days.map(
+      (d) =>
+        `${d.day}: planned ${d.planned} tasks (${d.minutesPlanned} min), finished ${d.done} (${d.minutesDone} min); most important tasks finished ${d.highDone} of ${d.highPlanned}${d.pushed.length ? `; left undone again after being pushed: ${d.pushed.join(', ')}` : ''}`,
+    ),
+  ].join('\n')
+}
+
+// ─── Messages ─────────────────────────────────────────────────────────────────
+
+export function buildMessages<T extends AITask>(task: T, input: AIInputs[T]): ChatMessage[] {
+  switch (task) {
+    case 'plan': {
+      const { thought, ctx } = input as AIInputs['plan']
+      return [
+        { role: 'system', content: PLANNER_PROMPT },
+        { role: 'user', content: describeContext(thought, ctx) },
+      ]
+    }
+    case 'trim':
+      return [
+        { role: 'system', content: TRIM_PROMPT },
+        { role: 'user', content: JSON.stringify((input as AIInputs['trim']).tasks) },
+      ]
+    case 'coach': {
+      const { days, streak } = input as AIInputs['coach']
+      return [
+        { role: 'system', content: COACH_PROMPT },
+        { role: 'user', content: coachSummary(days, streak) },
+      ]
+    }
+  }
+  throw new Error('Unknown AI task')
+}
+
+// ─── Input checks (the server never trusts what it receives) ──────────────────
+
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '')
+const int = (v: unknown, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(Number(v)) || 0))
+const strings = (v: unknown, count: number, max: number): string[] => (Array.isArray(v) ? v.slice(0, count).map((x) => str(x, max)).filter(Boolean) : [])
+
+/** Returns a cleaned copy of the input with every field bounded, or null if it isn't usable. */
+export function parseInput<T extends AITask>(task: T, raw: any): AIInputs[T] | null {
+  if (!raw || typeof raw !== 'object') return null
+  if (task === 'plan') {
+    const thought = str(raw.thought, 4000).trim()
+    const c = raw.ctx
+    if (thought.length < 3 || !c || typeof c !== 'object') return null
+    const calendar = strings(c.calendar, 14, 40)
+    if (!calendar.length) return null
+    const cap = c.capacity
+    const ctx: PlanContext = {
+      targetDate: /^\d{4}-\d{2}-\d{2}$/.test(c.targetDate) ? c.targetDate : '',
+      isToday: Boolean(c.isToday),
+      nowLabel: str(c.nowLabel, 40),
+      calendar,
+      existing: strings(c.existing, 20, 200),
+      pending: Array.isArray(c.pending) ? c.pending.slice(0, 10).map((p: any) => ({ text: str(p?.text, 200), timesPushed: int(p?.timesPushed, 0, 99) })).filter((p: any) => p.text) : [],
+      capacity:
+        cap && typeof cap === 'object'
+          ? { days: int(cap.days, 0, 99), tasksPlanned: Number(cap.tasksPlanned) || 0, tasksDone: Number(cap.tasksDone) || 0, minutesDone: int(cap.minutesDone, 0, 1440), completionRate: int(cap.completionRate, 0, 100) }
+          : null,
+    }
+    if (!ctx.targetDate) return null
+    return { thought, ctx } as AIInputs[T]
+  }
+  if (task === 'trim') {
+    const tasks: TrimTask[] = Array.isArray(raw.tasks)
+      ? raw.tasks.slice(0, 30).map((t: any) => ({
+          id: str(t?.id, 64),
+          text: str(t?.text, 200),
+          priority: ['high', 'medium', 'low'].includes(t?.priority) ? t.priority : 'medium',
+          minutes: int(t?.minutes, 5, 240),
+          when: str(t?.when, 24),
+        }))
+      : []
+    const usable = tasks.filter((t) => t.text)
+    return usable.length ? ({ tasks: usable } as AIInputs[T]) : null
+  }
+  if (task === 'coach') {
+    const days: CoachDay[] = Array.isArray(raw.days)
+      ? raw.days.slice(0, 14).map((d: any) => ({
+          day: str(d?.day, 12),
+          planned: int(d?.planned, 0, 50),
+          done: int(d?.done, 0, 50),
+          highPlanned: int(d?.highPlanned, 0, 50),
+          highDone: int(d?.highDone, 0, 50),
+          minutesPlanned: int(d?.minutesPlanned, 0, 1440),
+          minutesDone: int(d?.minutesDone, 0, 1440),
+          pushed: strings(d?.pushed, 3, 120),
+        }))
+      : []
+    return days.length ? ({ days, streak: int(raw.streak, 0, 9999) } as AIInputs[T]) : null
+  }
+  return null
+}

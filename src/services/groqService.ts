@@ -1,8 +1,12 @@
-import { getAIMode, getApiKey, getProxyUrl } from '../config/aiConfig'
+import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiConfig'
 import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
-import type { PlanContext } from './planContext'
+import { AIError, chatJSON } from '../ai/groq'
+import { buildMessages, TASK_OPTIONS } from '../ai/prompts'
+import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
+
+export type { CoachDay }
 
 export interface Mission {
   /** Tasks for the plan day. */
@@ -21,40 +25,20 @@ export interface Mission {
 }
 
 // ─── Transport ────────────────────────────────────────────────────────────────
+//
+// Release builds talk to your own AI server, which holds the key, the prompts and
+// the model list. Test builds (and users who paste their own key) call Groq
+// directly with the same shared prompts. See src/config/aiConfig.ts.
 
-// Best first, from VITE_AI_MODELS. A model that is unavailable, rate-limited or returns nothing is skipped.
-const CANDIDATE_MODELS = env.aiModels
+/** Models that just failed are tried last for a short while (direct-key mode only). */
+const cooling = new Map<string, number>()
+let lastModel = env.aiModels[0]
 
-/** Models that just failed are tried last for a short while, then get their place back. */
-const coolingUntil = new Map<string, number>()
-let lastModel = CANDIDATE_MODELS[0]
-
-function modelOrder(): string[] {
-  const now = Date.now()
-  const ready = CANDIDATE_MODELS.filter((m) => (coolingUntil.get(m) ?? 0) <= now)
-  return [...ready, ...CANDIDATE_MODELS.filter((m) => !ready.includes(m))]
-}
-
-type Message = { role: 'system' | 'user' | 'assistant'; content: string }
-
-class AIError extends Error {
-  code: string
-  constructor(message: string, code: string) {
-    super(message)
-    this.code = code
-  }
-}
-
-async function postJSON(url: string, body: unknown, headers: Record<string, string>): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), env.aiTimeoutMs)
   try {
-    return await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
+    return await fetch(url, { ...init, signal: controller.signal })
   } catch (e: any) {
     throw new AIError(e?.name === 'AbortError' ? 'The AI took too long to respond.' : 'No internet connection.', 'NETWORK')
   } finally {
@@ -62,101 +46,51 @@ async function postJSON(url: string, body: unknown, headers: Record<string, stri
   }
 }
 
-async function callAI(messages: Message[], opts: { maxTokens?: number; temperature?: number; reasoning?: 'low' | 'medium' | 'high' } = {}): Promise<any> {
+async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<any> {
   const mode = getAIMode()
-  if (mode === 'local') throw new AIError('AI is not set up.', 'NO_AI')
+  if (mode === 'local') throw new AIError('AI is off.', 'NO_AI')
 
-  const url = mode === 'proxy' ? getProxyUrl() : env.groqEndpoint
-  const headers: Record<string, string> = mode === 'proxy' ? {} : { Authorization: `Bearer ${getApiKey()}` }
-  const models = modelOrder()
-  let lastError: Error = new AIError('The AI did not respond.', 'UNKNOWN')
-
-  for (const model of models) {
-    const reasoning = opts.reasoning && model.includes('gpt-oss') ? { reasoning_effort: opts.reasoning } : {}
-    const res = await postJSON(url, { model, messages, temperature: opts.temperature ?? 0.15, max_tokens: opts.maxTokens ?? 1500, response_format: { type: 'json_object' }, ...reasoning }, headers)
+  if (mode === 'proxy') {
+    const res = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Install-Id': getInstallId() },
+      body: JSON.stringify({ input }),
+    })
+    const body: any = await res.json().catch(() => null)
     if (!res.ok) {
-      const body = await res.json().catch(() => null)
-      const msg: string = body?.error?.message || `AI service returned ${res.status}`
-      if (res.status === 401) throw new AIError('That API key was rejected.', 'INVALID_KEY')
-      lastError = res.status === 429 ? new AIError('AI is busy right now (rate limit).', 'RATE_LIMIT') : new AIError(msg, `HTTP_${res.status}`)
-      // Rate limits are per model, and a model can be retired or reject JSON mode: try the next one.
-      coolingUntil.set(model, Date.now() + (res.status === 429 ? 60_000 : 10 * 60_000))
-      continue
+      if (res.status === 429) throw new AIError('You’ve used AI a lot in the last minute. Try again shortly.', 'RATE_LIMIT')
+      throw new AIError(body?.error?.message || `AI server returned ${res.status}`, body?.error?.code || `HTTP_${res.status}`)
     }
-    const data = await res.json().catch(() => null)
-    const content = data?.choices?.[0]?.message?.content
-    let parsed: any
-    try {
-      parsed = parseJSON(content ?? '')
-    } catch {
-      lastError = new AIError('The AI returned an answer that could not be read.', 'BAD_JSON')
-      continue
-    }
-    lastModel = model
-    return parsed
+    if (typeof body?.model === 'string') lastModel = body.model
+    return body?.result
   }
-  throw lastError
+
+  const { data, model } = await chatJSON({
+    endpoint: env.groqEndpoint,
+    apiKey: getApiKey(),
+    models: env.aiModels,
+    messages: buildMessages(task, input),
+    timeoutMs: env.aiTimeoutMs,
+    cooling,
+    ...TASK_OPTIONS[task],
+  })
+  lastModel = model
+  return data
 }
 
 // ─── Coach ────────────────────────────────────────────────────────────────────
-
-export interface CoachDay {
-  day: string
-  planned: number
-  done: number
-  highPlanned: number
-  highDone: number
-  minutesPlanned: number
-  minutesDone: number
-  /** Unfinished tasks that had already been pushed from an earlier day. */
-  pushed: string[]
-}
-
-const COACH_PROMPT = `You are the coach inside a daily planning app. You get this person's recent days: what they planned and what they finished.
-Find the ONE pattern that most decides whether they finish things, and tell them what to do differently tomorrow.
-Patterns worth naming: one task pushed day after day; days with more than a certain number of tasks never get finished; the most important task gets done and little else; a big gap between hours planned and hours finished.
-Rules:
-- One sentence, 26 words at most, in plain English, spoken to them as "you". Shape: what keeps happening, with its number, then the one change to make tomorrow.
-- Only say what the data shows. Do not guess at times of day or reasons.
-- It must use a real number, weekday or task name from the data. Never invent one.
-- Write the way a friend talks: "2 hours", not "120 min"; never use data labels or field names.
-- No praise, no filler, no generic advice like "stay focused" or "prioritise".
-Return JSON: {"insight": string}`
 
 /** One sentence about the user's own pattern, or a plain summary when AI is unavailable. */
 export async function coachLine(days: CoachDay[], streak: number): Promise<{ text: string; usedAI: boolean }> {
   const planned = days.reduce((a, d) => a + d.planned, 0)
   const done = days.reduce((a, d) => a + d.done, 0)
   const local = `You finish about ${Math.round((done / Math.max(1, planned)) * 100)}% of what you plan, roughly ${Math.round(done / Math.max(1, days.length))} of ${Math.round(planned / Math.max(1, days.length))} tasks a day.`
-  const summary = [
-    `Current streak: ${streak} days.`,
-    ...days.map(
-      (d) =>
-        `${d.day}: planned ${d.planned} tasks (${d.minutesPlanned} min), finished ${d.done} (${d.minutesDone} min); most important tasks finished ${d.highDone} of ${d.highPlanned}${d.pushed.length ? `; left undone again after being pushed: ${d.pushed.join(', ')}` : ''}`,
-    ),
-  ].join('\n')
   try {
-    const parsed = await callAI(
-      [
-        { role: 'system', content: COACH_PROMPT },
-        { role: 'user', content: summary },
-      ],
-      { maxTokens: 900, reasoning: 'medium' },
-    )
-    const text = cleanText(parsed?.insight, 200)
+    const text = cleanText((await callAI('coach', { days, streak }))?.insight, 200)
     return text ? { text, usedAI: true } : { text: local, usedAI: false }
   } catch {
     return { text: local, usedAI: false }
   }
-}
-
-function parseJSON(raw: string): any {
-  let cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  const first = cleaned.indexOf('{')
-  const last = cleaned.lastIndexOf('}')
-  if (first === -1 || last <= first) throw new Error('no JSON object')
-  cleaned = cleaned.slice(first, last + 1)
-  return JSON.parse(cleaned)
 }
 
 function cleanText(value: unknown, max: number): string | undefined {
@@ -189,9 +123,16 @@ function tidyWhen(value: unknown): string | undefined {
 
 export async function testConnection(): Promise<{ ok: boolean; message: string }> {
   const mode = getAIMode()
-  if (mode === 'local') return { ok: false, message: 'On-device planner (no AI key)' }
+  if (mode === 'local') return { ok: false, message: getApiKey() || getProxyUrl() ? 'AI is turned off · planning on this phone' : 'On-device planner (no AI set up)' }
   try {
-    await callAI([{ role: 'user', content: 'Reply with the JSON object {"status":"ok"}' }], { maxTokens: 400 })
+    if (mode === 'proxy') {
+      const res = await fetchWithTimeout(`${getProxyUrl()}/health`, { method: 'GET' })
+      const body: any = await res.json().catch(() => null)
+      if (!res.ok || !body?.ok) throw new AIError('The AI server is not responding.', 'HEALTH')
+      lastModel = body.model || lastModel
+    } else {
+      await callAI('coach', { days: [{ day: 'Mon', planned: 1, done: 1, highPlanned: 1, highDone: 1, minutesPlanned: 10, minutesDone: 10, pushed: [] }], streak: 1 })
+    }
     return { ok: true, message: `Connected · ${lastModel.split('/').pop()}` }
   } catch (e: any) {
     return { ok: false, message: e?.message || 'Could not reach the AI' }
@@ -307,64 +248,6 @@ function fitToCapacity(tasks: Task[], ctx: PlanContext): string | undefined {
 
 // ─── 1. Brain dump → mission ──────────────────────────────────────────────────
 
-const PLANNER_PROMPT = `You are the planning engine inside NightNote. People use it late at night to empty their head, and they forget most of it by morning. Many of them procrastinate. Your job is to turn a messy brain dump into a plan they will actually do: short, honest, and in their own words.
-
-STEP 1 — INVENTORY (fill "inventory" before anything else)
-Go through the brain dump from start to finish and list every separate thing the user mentioned, in order, without skipping any. For each one give:
-- "said": their words for it, copied (a few words is enough)
-- "kind": one of
-  "task"   something to do on the plan day
-  "event"  an appointment or commitment at a set time or on a set day
-  "idea"   something optional or someday ("maybe", "if I have time", "I should start…")
-  "worry"  a feeling, a fear, or something outside their control
-  "known"  already listed under ALREADY PLANNED (only that list; STILL PENDING items the user mentions again are "task")
-
-STEP 2 — PLAN
-Every inventory item must end up somewhere: "task", "event" and "idea" items become entries in "tasks" (ideas as "low"), "worry" items go to "letGo", and "known" items are left out unless the rule about pushed tasks below applies. Do not drop anything silently, and do not add anything that is not in the inventory.
-
-FAITHFULNESS
-- Never add steps, times, places or details the user did not give.
-- An appointment stays what it is ("Go to the dentist"). Never turn it into "confirm", "prepare for" or "remember" the appointment.
-- Keep the user's own names and nouns.
-
-TASK FIELDS
-- text: an instruction that starts with a verb and can be finished in one sitting ("Submit the internship form", not "internship form submit karna hai" and not "I have to submit…").
-  If something is big or vague ("work on the project", "study for the exam"), write the first concrete session ("Outline the three sections of the project report") and name the bigger goal in "note".
-  Split things joined by "and" when they are separate actions. Merge duplicates.
-  Leave times out of the text; they belong in "when".
-- priority:
-  "high" only when it is due on the plan day, someone is waiting on it, or the user stressed it (urgent, must, seriously, last date). Most days have exactly one high; never more than two. A routine like the gym is not high unless the user says so.
-  "low" for ideas and optional things.
-  "medium" for everything else.
-- minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
-- when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
-- note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
-- day and dayOffset: where the task goes. For the plan day, "day" is "" and "dayOffset" is 0.
-  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it.
-- STILL PENDING tasks are unfinished work from earlier days. When the user mentions one again, it goes into "tasks" for the plan day. If its timesPushed is 2 or more, write it as a 10-minute first step ("Open the resume and fix just the first section").
-
-CAPACITY
-- CAPACITY, when present, is what this person really finishes per day. If day 0 goes well past it, keep every task but make the least important ones "low".
-
-LET GO
-- One sentence per distinct worry, 3 at most. Do not just repeat the worry back. Give the user a real reason they can put it down tonight: that the plan already covers the part they control, that nothing can be done about it at this hour, or a truer way to see it. Short, warm, spoken to them as "you", no platitudes.
-  Bad: "You're scared you might never get a job."
-  Good: "Whether you get a job isn't decided tonight. The form you submit tomorrow is the part you control."
-
-ALSO
-- "headline": 3 to 6 words that name this particular day from its content ("Form first, then gym"), never a generic title.
-- "oneThing": the index in "tasks" of the single day-0 task the user would most regret skipping.
-- "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
-
-LANGUAGE
-- Write "text", "note", "headline" and "letGo" in the language named under WRITE IN. That is the language of the brain dump, and nothing else decides it.
-- For Hinglish (Hindi in Roman letters mixed with English) that means "Internship form submit karo", "Mummy ko call karo", notes like "Portal khol ke pehle details bhar do", not an English translation.
-- For English it means plain English with no Hindi words at all.
-- JSON keys, "kind" and priority values stay in English.
-
-Respond with JSON only:
-{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
-
 const DAY_ABBR = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
 /**
@@ -378,17 +261,6 @@ function offsetForDay(day: unknown, given: number, ctx: PlanContext): number | u
   if (index < 0) return undefined
   const offset = (index - fromKey(ctx.targetDate).getDay() + 7) % 7
   return given >= 7 && offset + 7 < ctx.calendar.length ? offset + 7 : offset
-}
-
-const HINGLISH = /\b(hai|hain|hoon|hu|tha|thi|karna|karni|karo|karke|kar|raha|rahi|rahe|mujhe|mera|meri|nahi|nhi|kal|aaj|aur|bhi|ko|ka|ki|ke|se|pe|jana|lena|dena|kya|kyu|abhi|subah|shaam|baje|bhai|yaar|wala|hoga|chahiye)\b/gi
-
-/** Which language the plan should be written in, decided here rather than left to the model. */
-function languageOf(thought: string): string {
-  if (/[^\u0000-\u024F\u2000-\u206F]/.test(thought.replace(/\p{Extended_Pictographic}/gu, ''))) return 'the same language and script as the brain dump'
-  const words = thought.trim().split(/\s+/).length
-  const hits = thought.match(HINGLISH)?.length ?? 0
-  if (hits >= 2 && hits / words > 0.08) return 'Hinglish (Hindi in Roman letters mixed with English), exactly as the user writes'
-  return 'English, or if the brain dump is in another language, that language'
 }
 
 /**
@@ -407,28 +279,29 @@ function eventDayFromWhen(task: Task, ctx: PlanContext): number {
   return offset
 }
 
-function describeContext(thought: string, ctx: PlanContext): string {
-  const lines = [
-    `PLAN DAY: ${ctx.calendar[0].replace(/^0: /, '')} (${ctx.isToday ? 'today — the user wants these tasks now' : 'tomorrow'})`,
-    `NOW: ${ctx.nowLabel}`,
-    `CALENDAR:\n${ctx.calendar.join('\n')}`,
-    `ALREADY PLANNED for the plan day: ${ctx.existing.length ? ctx.existing.join('; ') : 'nothing'}`,
-    `STILL PENDING from earlier days: ${ctx.pending.length ? JSON.stringify(ctx.pending) : 'nothing'}`,
-    ctx.capacity
-      ? `CAPACITY (average per day over the last ${ctx.capacity.days} active days): plans ${ctx.capacity.tasksPlanned} tasks, finishes ${ctx.capacity.tasksDone} tasks and about ${ctx.capacity.minutesDone} minutes of work; completion rate ${ctx.capacity.completionRate}%`
-      : 'CAPACITY: not enough history yet',
-    `WRITE IN: ${languageOf(thought)}`,
-    `BRAIN DUMP:\n"""${thought.slice(0, 4000)}"""`,
-  ]
-  return lines.join('\n\n')
+/**
+ * Leftover tasks from earlier days are shown to the model as context. If it copies
+ * one into the plan that the user never brought up tonight, drop it: the carry-over
+ * card offers those separately.
+ */
+function mentioned(task: Task, thought: string, ctx: PlanContext): boolean {
+  const lower = task.text.toLowerCase()
+  const old = ctx.pending.find((p) => p.text.toLowerCase() === lower || lower.startsWith(p.text.toLowerCase()))
+  if (!old) return true
+  const said = thought.toLowerCase()
+  const words = old.text.toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter((w) => w.length > 2 && !COMMON_WORDS.has(w))
+  return words.some((w) => new RegExp(`\\b${w}`).test(said))
 }
+
+/** Words too common to show the user meant a particular old task. */
+const COMMON_WORDS = new Set(['the', 'and', 'for', 'about', 'with', 'from', 'that', 'this', 'have', 'them', 'then', 'will', 'your', 'into', 'before', 'after', 'just', 'some', 'more', 'all', 'get', 'out', 'karna', 'karo', 'hai', 'aur'])
 
 function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
   const raw: any[] = Array.isArray(parsed?.tasks) ? parsed.tasks : []
   const known = new Set(ctx.existing.map((t) => t.toLowerCase()))
   const mapped = raw.map((r) => {
     const task = toTask(r)
-    if (!task || known.has(task.text.toLowerCase())) return null
+    if (!task || known.has(task.text.toLowerCase()) || !mentioned(task, thought, ctx)) return null
     const offset = Math.round(Number(r?.dayOffset))
     const given = Number.isFinite(offset) && offset > 0 && offset < ctx.calendar.length ? offset : 0
     return { task, dayOffset: offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx)) }
@@ -461,12 +334,8 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
 export async function generateMission(thought: string, ctx: PlanContext): Promise<Mission> {
   if (getAIMode() === 'local') return planLocally(thought, ctx)
 
-  const messages: Message[] = [
-    { role: 'system', content: PLANNER_PROMPT },
-    { role: 'user', content: describeContext(thought, ctx) },
-  ]
   try {
-    const mission = readMission(await callAI(messages, { maxTokens: 4000, reasoning: 'medium' }), thought, ctx)
+    const mission = readMission(await callAI('plan', { thought, ctx }), thought, ctx)
     // An answer with nothing in it at all is a failed generation, not a real "nothing to do".
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
       const local = planLocally(thought, ctx)
@@ -500,25 +369,8 @@ export async function smartTrim(open: Task[]): Promise<{ tasks: Task[]; usedAI: 
   if (!open.length) return { tasks: [], usedAI: false }
   if (getAIMode() === 'local') return { tasks: trimLocally(open), usedAI: false }
 
-  const system = `You lighten an overwhelmed person's task list inside NightNote.
-
-Rules:
-- Keep every "high" priority task, with the same id and text.
-- Cut the total minutes by 25–40%: shorten, merge or drop medium and low tasks. Prefer shortening a task to its first useful step over dropping it.
-- Never add new work.
-- Reuse the original "id" for tasks you keep or shorten; use "id": "" for a merged task.
-- Keep each task's "when" if it has one.
-- "note" says in under 10 words what changed (e.g. "Shortened to a first pass").
-- Write in the language the tasks are written in.
-
-Respond with JSON only:
-{"tasks": [{"id": string, "text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string}]}`
-
   try {
-    const parsed = await callAI([
-      { role: 'system', content: system },
-      { role: 'user', content: JSON.stringify(open.map((t) => ({ id: t.id, text: t.text, priority: t.priority, minutes: t.minutes, when: t.when ?? '' }))) },
-    ])
+    const parsed = await callAI('trim', { tasks: open.map((t) => ({ id: t.id, text: t.text, priority: t.priority, minutes: t.minutes, when: t.when ?? '' })) })
     const byId = new Map(open.map((t) => [t.id, t]))
     const out: Task[] = []
     for (const raw of Array.isArray(parsed?.tasks) ? parsed.tasks : []) {
