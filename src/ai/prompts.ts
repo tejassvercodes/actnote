@@ -37,22 +37,31 @@ FAITHFULNESS
 
 TASK FIELDS
 - text: an instruction that starts with a verb and can be finished in one sitting ("Submit the internship form", not "internship form submit karna hai" and not "I have to submit…").
-  If something is big or vague ("work on the project", "study for the exam"), write the first concrete session ("Outline the three sections of the project report") and name the bigger goal in "note".
+  Keep simple tasks in the user's own words: "clean my room" is "Clean my room", "do laundry" is "Do the laundry". Do not break chores or errands into steps.
+  Only something genuinely big or vague, more than about two hours of work ("work on the project", "finish the 20 page report", "study for the exam"), becomes its first concrete session ("Outline the three sections of the report"), with the bigger goal in "note".
   Split things joined by "and" when they are separate actions. Merge duplicates.
   Leave times out of the text; they belong in "when".
-- priority:
-  "high" only when it is due on the plan day, someone is waiting on it, or the user stressed it (urgent, must, seriously, last date). Most days have exactly one high; never more than two. A routine like the gym is not high unless the user says so.
-  "low" for ideas and optional things.
-  "medium" for everything else.
+- FACTS FOR PRIORITY. The app ranks tasks from these facts, so report them carefully rather than deciding importance yourself:
+  - stakes: what skipping it would cost.
+    "high"   a real consequence: money, a grade or exam, a job or opportunity, health, something legal or official, or letting down someone who depends on it.
+    "medium" a personal goal or a small cost: the gym, calling family, an errand that only gets harder if it waits.
+    "low"    nothing much happens if it waits a few days.
+  - dueDay: the English weekday name from CALENDAR of the deadline, or of the day it must happen ("Friday" for "due Friday", the plan day's own name for "by 5 PM", "tomorrow" said at night, or "aaj/kal"). "" if there is no deadline at all. Never guess one.
+  - others: true if someone is waiting on it or it affects other people (a reply, a form a teacher needs, a payment someone expects).
+  - stressed: true only if the user emphasised it: must, urgent, seriously, important, last date, zaroor, capitals, "!!".
+  - fixedTime: true for an appointment or commitment at a set clock time (dentist at 11, class at 9).
+  - optional: true for ideas and "maybe", "if I have time", "should probably start someday".
+  - priority: your own overall guess, "high" | "medium" | "low". The app uses it only if the facts above are missing.
 - minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
 - when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
 - note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
+- RELATIVE DAY WORDS are counted from NOW, not from the plan day. When planning tomorrow at night, "tomorrow", "kal" and "in the morning" all mean the PLAN DAY (index 0), and "day after tomorrow" or "parso" means index 1. When planning today, "today" and "aaj" mean index 0 and "tomorrow" or "kal" mean index 1.
 - day and dayOffset: where the task goes. For the plan day, "day" is "" and "dayOffset" is 0.
-  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it.
+  If the user places something on another day ("on Thursday", "thursday ko", "next Monday", "day after tomorrow"), set "day" to that weekday's English name ("Thursday") and "dayOffset" to its index in CALENDAR. An event on another day is never a day-0 task. Example: "dentist appointment thursday ko 5 baje" becomes {"text": "Dentist appointment pe jao", "when": "5 PM", "day": "Thursday", "dayOffset": 3}. A deadline on a later day does not move the work: put the work (or its first step) on day 0 and write the deadline in "when" ("due Fri"). A test or exam on a later day means a study session on day 0 with "when" set to the test day. Examples: "finish the physics assignment its due friday" becomes {"text": "Finish the physics assignment", "when": "due Fri", "day": "", "dayOffset": 0}; "study for the chem test on wednesday" becomes {"text": "Study for the chem test", "when": "test Wed", "day": "", "dayOffset": 0}. A birthday or occasion on a later day is a deadline for its preparation ("Buy Priya's gift", "when": "by Sat"), not the day to do it. In the same way, doing something FOR a later day happens before it: "book train tickets for saturday" becomes {"text": "Book the train tickets for Saturday", "when": "", "dueDay": "Friday", "day": "", "dayOffset": 0}. Only something that itself takes place on that day (an appointment, a class, a trip) goes on that day.
 - STILL PENDING tasks are unfinished work from earlier days. The app offers them to the user separately, so they are context, not part of the brain dump: one the user does not mention tonight is left out completely. One the user does mention again goes into "tasks" for the plan day, and if its timesPushed is 2 or more, write it as a 10-minute first step ("Open the resume and fix just the first section").
 
 CAPACITY
-- CAPACITY, when present, is what this person really finishes per day. If day 0 goes well past it, keep every task but make the least important ones "low".
+- CAPACITY, when present, is what this person really finishes per day. Use it to keep "minutes" honest; the app itself decides what moves down when a day is too full. Never drop a task because of it.
 
 LET GO
 - One sentence per distinct worry, 3 at most. Do not just repeat the worry back. Give the user a real reason they can put it down tonight: that the plan already covers the part they control, that nothing can be done about it at this hour, or a truer way to see it. Short, warm, spoken to them as "you", no platitudes.
@@ -61,17 +70,24 @@ LET GO
 
 ALSO
 - "headline": 3 to 6 words that name this particular day from its day-0 tasks only ("Form first, then gym"), never a generic title and never something scheduled for another day.
-- "oneThing": the index in "tasks" of the single day-0 task the user would most regret skipping.
+- "oneThing": the index in "tasks" of the single day-0 task the user would most regret skipping: usually the one with the highest stakes and the nearest deadline, not the quickest or the most pleasant.
 - "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
 
 LANGUAGE
 - Write "text", "note", "headline" and "letGo" in the language named under WRITE IN. That is the language of the brain dump, and nothing else decides it.
 - For Hinglish (Hindi in Roman letters mixed with English) that means "Internship form submit karo", "Mummy ko call karo", notes like "Portal khol ke pehle details bhar do", not an English translation.
 - For English it means plain English with no Hindi words at all.
-- JSON keys, "kind" and priority values stay in English.
+- JSON keys, "kind", weekday names and the values of stakes and priority stay in English.
+
+STEP 3 — CHECK before you answer
+- Every inventory item is in "tasks" or "letGo", or is "known". Count them.
+- No task text contains a time, a weekday or "tomorrow"; those live in "when", "day" and "dueDay".
+- Every "day" and "dueDay" is a weekday name that appears in CALENDAR.
+- Nothing appears that the user did not say: no extra steps, apps, places or times.
+- The language matches WRITE IN.
 
 Respond with JSON only:
-{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
+{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "stakes": "high"|"medium"|"low", "dueDay": string, "others": boolean, "stressed": boolean, "fixedTime": boolean, "optional": boolean, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
 
 const HINGLISH = /\b(hai|hain|hoon|hu|tha|thi|karna|karni|karo|karke|kar|raha|rahi|rahe|mujhe|mera|meri|nahi|nhi|kal|aaj|aur|bhi|ko|ka|ki|ke|se|pe|jana|lena|dena|kya|kyu|abhi|subah|shaam|baje|bhai|yaar|wala|hoga|chahiye)\b/gi
 
@@ -109,7 +125,7 @@ Rules:
 - Cut the total minutes by 25–40%: shorten, merge or drop medium and low tasks. Prefer shortening a task to its first useful step over dropping it.
 - Never add new work.
 - Reuse the original "id" for tasks you keep or shorten; use "id": "" for a merged task.
-- Keep each task's "when" if it has one.
+- Keep each task's "when" if it has one. Never drop or shorten a task whose "when" is a clock time (an appointment happens at its time anyway).
 - "note" says in under 10 words what changed (e.g. "Shortened to a first pass").
 - Write in the language the tasks are written in.
 
@@ -120,7 +136,7 @@ Respond with JSON only:
 
 export const COACH_PROMPT = `You are the coach inside a daily planning app. You get this person's recent days: what they planned and what they finished.
 Find the ONE pattern that most decides whether they finish things, and tell them what to do differently tomorrow.
-Patterns worth naming: one task pushed day after day; days with more than a certain number of tasks never get finished; the most important task gets done and little else; a big gap between hours planned and hours finished.
+Patterns worth naming: one task pushed day after day; days with more than a certain number of tasks never get finished; easy tasks get done while the most important one is skipped; the most important task gets done and little else; a big gap between hours planned and hours finished.
 Rules:
 - One sentence, 26 words at most, in plain English, spoken to them as "you". Shape: what keeps happening, with its number, then the one change to make tomorrow.
 - Only say what the data shows. Do not guess at times of day or reasons.

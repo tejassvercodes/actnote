@@ -2,6 +2,7 @@ import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiCon
 import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
+import { prioritise, scoreOf, signalsFromModel, signalsFromText, type Signals } from '../lib/priority'
 import { AIError, chatJSON } from '../ai/groq'
 import { buildMessages, TASK_OPTIONS } from '../ai/prompts'
 import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
@@ -118,7 +119,9 @@ function toTask(raw: any, source: Task['source'] = 'ai'): Task | null {
 function tidyWhen(value: unknown): string | undefined {
   const s = cleanText(value, 24)
   if (!s || /^(today|tomorrow|tonight|kal|aaj|anytime|none|n\/a)$/i.test(s)) return undefined
-  return s.replace(/(\d)\s*(am|pm)\b/gi, (_, d, m) => `${d} ${m.toUpperCase()}`)
+  // A label must say something: a time, a part of the day, a deadline or a weekday, not a stray "for" or "by".
+  if (!/\d|morning|afternoon|evening|night|noon|subah|shaam|raat|dopahar|due|by|before|after|test|exam|mon|tue|wed|thu|fri|sat|sun|week|month/i.test(s) || /^(for|on|by|at|in|the|before|after)$/i.test(s)) return undefined
+  return s.replace(/(\d)\s*(am|pm)\b/gi, (_, d, m) => `${d} ${m.toUpperCase()}`).replace(/(\d)\s*baje\b/gi, '$1 baje')
 }
 
 export async function testConnection(): Promise<{ ok: boolean; message: string }> {
@@ -143,8 +146,6 @@ export async function testConnection(): Promise<{ ok: boolean; message: string }
 
 const FILLER = /^(?:and|so|then|also|plus|oh|bro|yaar|um+|uh+|ok(?:ay)?|well|tomorrow|first|next|finally|i (?:really |also |still |just |seriously )?(?:need|have|want|ought|got)(?:ta)? to|i (?:should|must|gotta|wanna)|(?:need|have|got) to|gotta|remember to|don'?t forget to|make sure (?:to|i)|i'?ll|i will|let'?s|maybe|probably|i think i should)\b[\s,:-]*/i
 const WORRY = /\b(worried|worry|anxious|stress(?:ed)?|scared|afraid|nervous|overwhelmed|can'?t stop thinking|keep thinking|what if|i feel|i'?m feeling|upset|sad|angry|annoyed|tension)\b/i
-const HIGH = /\b(urgent|asap|must|important|seriously|exam|test|deadline|last date|due|submit|interview|meeting|presentation|pay|bill|rent|doctor|appointment|boss|client)\b/i
-const LOW = /\b(maybe|if (?:i have )?time|someday|eventually|later|tidy|clean|organi[sz]e|browse|watch|scroll)\b/i
 const QUICK = /\b(call|text|email|message|reply|book|pay|order|buy|remind|check|send|schedule|confirm)\b/i
 const LONG = /\b(study|revise|project|write|code|build|design|prepare|report|essay|assignment|research|practice|workout|gym)\b/i
 const CLOCK = /\b(?:at|by|before|after|around)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i
@@ -173,11 +174,12 @@ function dayOffsetFrom(text: string, ctx?: PlanContext): number {
 
 export function planLocally(thought: string, ctx?: PlanContext): Mission {
   const parts = thought
-    .split(/[\n;.!?]+|\s+(?:and then|after that|and also|also)\s+/i)
+    // People dump in comma lists and "and"s: each piece is its own task.
+    .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and|aur|phir|then)\s+/i)
     .map((s) => s.trim())
     .filter((s) => s.length > 2)
 
-  const tasks: Task[] = []
+  const items: { task: Task; signals: Signals }[] = []
   const later: Mission['later'] = []
   const letGo: string[] = []
   const spoken = new Map<string, string>()
@@ -193,50 +195,53 @@ export function planLocally(thought: string, ctx?: PlanContext): Mission {
     for (let i = 0; i < 3; i++) text = text.replace(FILLER, '')
     text = text.trim()
     if (text.length < 3 || known.has(text.toLowerCase())) continue
-    const priority: Priority = HIGH.test(part) ? 'high' : LOW.test(part) ? 'low' : 'medium'
     const minutes = QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
-    const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority, minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part) }
+    const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part) }
+    const signals = signalsFromText(part, pushedFor(task.text, ctx))
     const offset = dayOffsetFrom(part, ctx)
-    if (offset > 0) later.push({ dayOffset: offset, task })
-    else {
+    if (offset > 0) {
+      task.priority = standalonePriority(signals)
+      later.push({ dayOffset: offset, task })
+    } else {
       spoken.set(task.id, part)
-      tasks.push(task)
+      items.push({ task, signals })
     }
   }
 
-  const day = tasks.slice(0, 7)
-  enforcePriorities(day, day.find((t) => t.priority === 'high')?.id ?? day[0]?.id)
-  const top = day.find((t) => t.priority === 'high') ?? day[0]
-  return { tasks: day, later, letGo: letGo.slice(0, 3), usedAI: false, oneThingId: top?.id, quote: top ? spoken.get(top.id)?.slice(0, 160) : undefined }
+  const { tasks: day, oneThingId } = prioritise(items.slice(0, 7))
+  return { tasks: day, later, letGo: letGo.slice(0, 3), usedAI: false, oneThingId, quote: oneThingId ? spoken.get(oneThingId)?.slice(0, 160) : undefined }
 }
 
-/** The one thing is always High, and a day never has more than two Highs. */
-function enforcePriorities(tasks: Task[], oneThingId?: string) {
-  const one = tasks.find((t) => t.id === oneThingId)
-  if (one) one.priority = 'high'
-  let highs = 0
-  for (const t of [...(one ? [one] : []), ...tasks.filter((x) => x !== one)]) {
-    if (t.priority !== 'high') continue
-    highs++
-    if (highs > 2) t.priority = 'medium'
-  }
+/** Priority for a task that sits alone on a later day (an event or a later commitment). */
+function standalonePriority(s: Signals): Priority {
+  if (s.optional) return 'low'
+  const score = scoreOf(s)
+  return score >= 6 ? 'high' : score >= 2 || s.fixedTime ? 'medium' : 'low'
+}
+
+/** How many times a task has already been pushed, if it matches unfinished work from earlier days. */
+function pushedFor(text: string, ctx?: PlanContext): number {
+  const lower = text.toLowerCase()
+  return ctx?.pending.find((p) => lower.includes(p.text.toLowerCase()) || p.text.toLowerCase().includes(lower))?.timesPushed ?? 0
 }
 
 /**
  * Holds the plan to what this person really gets through. Tasks are never
- * removed: once the day's budget is used up, remaining Medium tasks drop to Low
- * so the list still reads honestly. Returns a sentence explaining it, if anything changed.
+ * removed: High tasks and fixed-time appointments always stay, then Medium tasks
+ * fill the day's budget most pressing first, and the rest drop to Low so the list
+ * still reads honestly. Returns a sentence explaining it, if anything changed.
  */
-function fitToCapacity(tasks: Task[], ctx: PlanContext): string | undefined {
+function fitToCapacity(tasks: Task[], ctx: PlanContext, scores: Map<string, number>, fixed: Set<string>): string | undefined {
   if (!ctx.capacity) return undefined
   const budget = Math.max(60, Math.round(ctx.capacity.minutesDone * 1.4))
   const total = tasks.reduce((a, t) => a + t.minutes, 0)
   if (total <= budget) return undefined
-  let used = 0
+  let used = tasks.filter((t) => t.priority === 'high' || fixed.has(t.id)).reduce((a, t) => a + t.minutes, 0)
   let demoted = 0
-  for (const t of [...tasks.filter((x) => x.priority === 'high'), ...tasks.filter((x) => x.priority === 'medium')]) {
+  const mediums = tasks.filter((t) => t.priority === 'medium' && !fixed.has(t.id)).sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0))
+  for (const t of mediums) {
     used += t.minutes
-    if (t.priority === 'medium' && used > budget) {
+    if (used > budget) {
       t.priority = 'low'
       demoted++
     }
@@ -246,9 +251,23 @@ function fitToCapacity(tasks: Task[], ctx: PlanContext): string | undefined {
   return `That’s about ${fmt(total)} of work, and you usually get through about ${fmt(ctx.capacity.minutesDone)} a day. I’ve moved ${demoted} task${demoted === 1 ? '' : 's'} to Low so the important ones come first.`
 }
 
+/** Re-sorts into High, Medium, Low after a change, keeping the order within each section. */
+function bySection(tasks: Task[]): Task[] {
+  const rank = { high: 0, medium: 1, low: 2 } as const
+  return tasks.slice().sort((a, b) => rank[a.priority] - rank[b.priority])
+}
+
 // ─── 1. Brain dump → mission ──────────────────────────────────────────────────
 
 const DAY_ABBR = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
+/** "Fri" for a day `offset` days after the plan day. */
+function weekdayOf(ctx: PlanContext, offset: number): string {
+  const d = fromKey(ctx.targetDate)
+  d.setDate(d.getDate() + offset)
+  const name = DAY_ABBR[d.getDay()]
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
 
 /**
  * Models are good at spotting "on Saturday" and bad at counting days, so the
@@ -285,16 +304,30 @@ function eventDayFromWhen(task: Task, ctx: PlanContext): number {
  * card offers those separately.
  */
 function mentioned(task: Task, thought: string, ctx: PlanContext): boolean {
-  const lower = task.text.toLowerCase()
-  const old = ctx.pending.find((p) => p.text.toLowerCase() === lower || lower.startsWith(p.text.toLowerCase()))
-  if (!old) return true
   const said = thought.toLowerCase()
-  const words = old.text.toLowerCase().split(/[^a-z0-9\u0900-\u097f]+/).filter((w) => w.length > 2 && !COMMON_WORDS.has(w))
-  return words.some((w) => new RegExp(`\\b${w}`).test(said))
+  const taskWords = keyWords(task.text)
+  // The model often rewords an old task ("Fix the resume" \u2192 "Open the resume and fix just
+  // the first section"), so match on its key words rather than the exact text.
+  const old = ctx.pending.find((p) => {
+    const words = keyWords(p.text)
+    return words.length > 0 && words.every((w) => taskWords.some((t) => t.startsWith(w) || w.startsWith(t)))
+  })
+  if (!old) return true
+  return keyWords(old.text).some((w) => new RegExp(`\\b${w}`).test(said))
+}
+
+/** The words of a task that identify it, without filler. */
+function keyWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9\u0900-\u097f]+/)
+    .filter((w) => w.length > 2 && !COMMON_WORDS.has(w))
+    .map((w) => w.replace(/(ing|ed|es|s)$/, ''))
+    .filter((w) => w.length > 2)
 }
 
 /** Words too common to show the user meant a particular old task. */
-const COMMON_WORDS = new Set(['the', 'and', 'for', 'about', 'with', 'from', 'that', 'this', 'have', 'them', 'then', 'will', 'your', 'into', 'before', 'after', 'just', 'some', 'more', 'all', 'get', 'out', 'karna', 'karo', 'hai', 'aur'])
+const COMMON_WORDS = new Set(['the', 'and', 'for', 'about', 'with', 'from', 'that', 'this', 'have', 'them', 'then', 'will', 'your', 'into', 'before', 'after', 'just', 'some', 'more', 'all', 'get', 'out', 'open', 'first', 'section', 'part', 'start', 'finish', 'minutes', 'karna', 'karo', 'hai', 'aur'])
 
 function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
   const raw: any[] = Array.isArray(parsed?.tasks) ? parsed.tasks : []
@@ -304,27 +337,44 @@ function readMission(parsed: any, thought: string, ctx: PlanContext): Mission {
     if (!task || known.has(task.text.toLowerCase()) || !mentioned(task, thought, ctx)) return null
     const offset = Math.round(Number(r?.dayOffset))
     const given = Number.isFinite(offset) && offset > 0 && offset < ctx.calendar.length ? offset : 0
-    return { task, dayOffset: offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx)) }
+    const dayOffset = offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx))
+    // The deadline, counted from the plan day, decides urgency.
+    const dueOffset = offsetForDay(r?.dueDay, 0, ctx)
+    const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset, pushedFor(task.text, ctx))
+    // A deadline on a later day shows on the tile even if the model forgot the label.
+    if (dayOffset === 0 && dueOffset && dueOffset > 0 && !task.when) task.when = `due ${weekdayOf(ctx, dueOffset)}`
+    return { task, dayOffset, signals }
   })
 
-  const tasks = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!.task).slice(0, 10)
-  const later = mapped.filter((m) => m && m.dayOffset > 0).map((m) => m!) as Mission['later']
+  const today = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!).slice(0, 10)
+  const later = mapped.filter((m) => m && m.dayOffset > 0).map((m) => {
+    m!.task.priority = standalonePriority(m!.signals)
+    return { dayOffset: m!.dayOffset, task: m!.task }
+  })
 
-  const picked = mapped[Number(parsed?.oneThing)]?.task
-  const top = (picked && tasks.includes(picked) ? picked : null) ?? tasks.find((t) => t.priority === 'high') ?? tasks[0]
-  enforcePriorities(tasks, top?.id)
-  const guard = fitToCapacity(tasks, ctx)
+  const picked = mapped[Number(parsed?.oneThing)]?.task.id
+  const ranked = prioritise(today, picked)
+  const fixed = new Set(today.filter((m) => m.signals.fixedTime).map((m) => m.task.id))
+  const guard = fitToCapacity(ranked.tasks, ctx, ranked.scores, fixed)
+  const tasks = bySection(ranked.tasks)
+  const top = tasks.find((t) => t.id === ranked.oneThingId)
 
   // Only quote the user if the words really are theirs.
   const quote = typeof parsed?.quote === 'string' ? parsed.quote.trim().replace(/^["“]|["”]$/g, '') : ''
   const isVerbatim = quote.length > 3 && thought.toLowerCase().includes(quote.toLowerCase())
+
+  // A headline that names something not on the plan (an old task the model was shown) is dropped.
+  const headline = cleanText(parsed?.headline, 60)
+  const planWords = new Set(tasks.flatMap((t) => keyWords(t.text)))
+  const strays = ctx.pending.flatMap((p) => keyWords(p.text)).filter((w) => !planWords.has(w))
+  const headlineOk = headline && !keyWords(headline).some((w) => strays.includes(w))
 
   return {
     tasks,
     later,
     oneThingId: top?.id,
     quote: isVerbatim ? quote.slice(0, 160) : undefined,
-    headline: cleanText(parsed?.headline, 60),
+    headline: headlineOk ? headline : undefined,
     letGo: Array.isArray(parsed?.letGo) ? (parsed.letGo.map((x: unknown) => cleanText(x, 200)).filter(Boolean) as string[]).slice(0, 3) : [],
     realityCheck: guard,
     usedAI: true,

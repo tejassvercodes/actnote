@@ -209,7 +209,8 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.reorder-item.is-shifting {
+.reorder-item.is-shifting,
+.reorder-fixed.is-shifting {
   transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .reorder-item.is-dragging {

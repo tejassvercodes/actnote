@@ -8,12 +8,12 @@ import { Btn, Confetti, Dialog, DurationPicker, Header, Icon, PRIORITY_META, Pri
 
 // ─── Task row ─────────────────────────────────────────────────────────────────
 
-function TaskRow({ task, onToggle, onOpen, handle }: { task: Task; onToggle: () => void; onOpen: () => void; handle?: HandleProps }) {
-  const m = PRIORITY_META[task.priority]
+function TaskRow({ task, onToggle, onOpen, handle, landing }: { task: Task; onToggle: () => void; onOpen: () => void; handle?: HandleProps; /** While dragging: the section it would drop into. */ landing?: Priority }) {
+  const m = PRIORITY_META[landing ?? task.priority]
   return (
     <div className={`glass-lite flex items-stretch overflow-hidden rounded-2xl transition-opacity ${task.done ? 'opacity-60' : ''}`}>
       {/* A thin strip of the section's colour is the only priority cue on the tile. */}
-      <span className={`w-1 shrink-0 ${m.dot} ${task.done ? 'opacity-40' : ''}`} />
+      <span className={`shrink-0 transition-[width] duration-150 ${landing ? 'w-1.5' : 'w-1'} ${m.dot} ${task.done ? 'opacity-40' : ''}`} />
       <button onClick={onToggle} role="checkbox" aria-checked={task.done} aria-label={task.done ? `Mark “${task.text}” not done` : `Complete “${task.text}”`} className="press flex w-[52px] shrink-0 items-center justify-center">
         <span className={`flex h-6 w-6 items-center justify-center rounded-lg border-2 transition-colors ${task.done ? 'border-good bg-good' : m.border}`}>
           {task.done && (
@@ -237,6 +237,15 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
   // within a section or across a heading into another one.
   type Row = { id: string; section?: Priority; task?: Task }
   const rows: Row[] = SECTIONS.flatMap((p) => [{ id: `§${p}`, section: p }, ...open.filter((t) => t.priority === p).map((t) => ({ id: t.id, task: t }))])
+  /** The section a row sits in for a given order: the last heading above it. */
+  const sectionAt = (ids: string[], id: string): Priority => {
+    let section: Priority = 'high'
+    for (const x of ids) {
+      if (x === id) break
+      if (x.startsWith('§')) section = x.slice(1) as Priority
+    }
+    return section
+  }
   const arrange = (ids: string[]) => {
     let section: Priority = 'high'
     const placed: { id: string; priority: Priority }[] = []
@@ -301,15 +310,15 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
         <h1 className="mb-5 font-display text-[28px] font-extrabold leading-tight tracking-tight text-ink">{day.headline || (ahead ? 'Tomorrow' : GREETING[partOfDay(time)])}</h1>
 
         {tasks.length > 0 && (
-          <div className="mb-4 flex items-center gap-4 rounded-3xl glass-lite p-4">
-            <Ring value={done.length / tasks.length} color={open.length ? 'var(--accent)' : 'var(--good)'}>
-              <span className="font-display text-[17px] font-extrabold text-ink">
+          <div className="mb-4 flex items-center gap-3 rounded-2xl glass-lite px-3.5 py-2.5">
+            <Ring value={done.length / tasks.length} size={44} stroke={5} color={open.length ? 'var(--accent)' : 'var(--good)'}>
+              <span className="font-display text-[12px] font-extrabold text-ink">
                 {done.length}/{tasks.length}
               </span>
             </Ring>
             <div className="min-w-0">
-              <p className="font-display text-[16px] font-bold text-ink">{open.length ? `${open.length} to go` : 'Mission complete 🎉'}</p>
-              <p className="text-[13px] text-dim">{open.length ? `About ${formatMinutes(minutesLeft)} of work left` : 'Everything on this list is done.'}</p>
+              <p className="font-display text-[14.5px] font-bold leading-tight text-ink">{open.length ? `${open.length} to go` : 'Mission complete 🎉'}</p>
+              <p className="text-[12px] leading-snug text-dim">{open.length ? `About ${formatMinutes(minutesLeft)} of work left` : 'Everything on this list is done.'}</p>
             </div>
           </div>
         )}
@@ -339,8 +348,8 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
                   items={rows}
                   isFixed={(r) => Boolean(r.section)}
                   onReorder={arrange}
-                  renderItem={(r, handle) => {
-                    if (r.task) return <TaskRow task={r.task} onToggle={() => toggle(r.task!.id)} onOpen={() => setEditing(r.task!.id)} handle={handle} />
+                  renderItem={(r, handle, dragging, dropOrder) => {
+                    if (r.task) return <TaskRow task={r.task} onToggle={() => toggle(r.task!.id)} onOpen={() => setEditing(r.task!.id)} handle={handle} landing={dragging && dropOrder ? sectionAt(dropOrder, r.id) : undefined} />
                     const m = PRIORITY_META[r.section!]
                     const count = open.filter((t) => t.priority === r.section).length
                     return (
