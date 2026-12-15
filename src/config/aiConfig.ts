@@ -10,6 +10,9 @@
 //    is embedded. See scripts/check-release.cjs.
 // 4. No AI available — the built-in on-device planner is used instead.
 
+// Deliberately kept in WebView storage only, not in native storage: native storage
+// goes into the user's Google backup, and an API key should never leave the phone.
+// Worst case Android clears it and the user pastes it again.
 const USER_KEY_STORAGE = 'GROQ_API_KEY'
 
 export type AIMode = 'proxy' | 'key' | 'local'

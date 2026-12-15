@@ -1,3 +1,4 @@
+import { clearAllStorage, persist } from './storage'
 import { useSyncExternalStore } from 'react'
 import { addDays, logicalKey, now } from './dates'
 import { computeStreak, isActiveDay } from './insights'
@@ -90,9 +91,28 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const STORAGE_KEY = 'nightnote.v2'
 
+/**
+ * Bump when the saved format changes, and add a step to MIGRATIONS that turns the
+ * previous version into the new one. Saved data is never thrown away for being old.
+ */
+const SCHEMA_VERSION = 2
+const MIGRATIONS: Record<number, (raw: any) => any> = {
+  // 2: (raw) => ({ ...raw, version: 2 }),
+}
+
+function migrate(raw: any): any {
+  let version = Number(raw?.version) || 1
+  while (version < SCHEMA_VERSION) {
+    const step = MIGRATIONS[version + 1]
+    if (step) raw = step(raw)
+    version += 1
+  }
+  return raw
+}
+
 function freshState(): AppState {
   return {
-    version: 2,
+    version: SCHEMA_VERSION,
     days: {},
     parked: [],
     draft: '',
@@ -246,7 +266,7 @@ function migrateV1(): AppState | null {
 function load(): AppState {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored) return sanitizeState(JSON.parse(stored))
+    if (stored) return sanitizeState(migrate(JSON.parse(stored)))
   } catch (e) {
     console.error('NightNote: could not read saved data', e)
   }
@@ -260,11 +280,7 @@ const listeners = new Set<() => void>()
 
 function commit(next: AppState) {
   state = next
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-  } catch (e) {
-    console.error('NightNote: could not save data', e)
-  }
+  persist(STORAGE_KEY, JSON.stringify(state))
   listeners.forEach((l) => l())
 }
 
@@ -543,13 +559,10 @@ export const actions = {
   },
 
   deleteEverything() {
-    try {
-      localStorage.clear()
-      sessionStorage.clear()
-    } catch {
-      /* storage unavailable */
-    }
-    commit(freshState())
+    // Clear first, then save the empty state so the next launch starts fresh.
+    void clearAllStorage().then(() => commit(freshState()))
+    state = freshState()
+    listeners.forEach((l) => l())
   },
 
   exportData(): string {
@@ -561,7 +574,7 @@ export const actions = {
       const parsed = JSON.parse(json)
       const data = parsed?.app === 'NightNote' ? parsed.data : parsed
       if (!data || typeof data !== 'object' || typeof data.days !== 'object') return false
-      commit({ ...sanitizeState(data), onboarded: true })
+      commit({ ...sanitizeState(migrate(data)), onboarded: true })
       return true
     } catch {
       return false
