@@ -1,93 +1,75 @@
 # Publishing ActNote on Google Play
 
-Everything in the project is ready for a release build. These are the steps that only you can do, in order.
+Everything to upload is built and checked. This is the click-by-click part only you can do.
 
-## 1. Before anything else: rotate the Groq keys
+## What's ready
 
-Earlier versions of this project had three Groq API keys written directly in `src/config/aiConfig.ts`. They have been removed from the code, but they must be treated as leaked (the project was imported from GitHub).
+| Item | Where |
+|---|---|
+| Signed release bundle | `android/app/build/outputs/bundle/release/app-release.aab` (build it again with `npm run release`) |
+| App icon 512 × 512 | `store/icon-512.png` |
+| Feature graphic 1024 × 500 | `store/feature-graphic.png` |
+| 6 phone screenshots 1080 × 2160 | `store/screenshots/` |
+| Name, descriptions, release notes, category | `store/listing.md` |
+| Data safety, content rating, audience answers | `store/data-safety.md` |
+| Privacy policy URL | https://actnote-ai.actnote.workers.dev/privacy |
+| Contact email | actnote.ai@gmail.com |
+| AI server | https://actnote-ai.actnote.workers.dev (see `server/README.md`) |
 
-1. Go to <https://console.groq.com/keys> and **delete all old keys**.
-2. Create one new key. Use it only in the two places below — never in source code.
+## Keep these safe (you can't publish updates without them)
 
-## 2. Give the app AI without shipping your key
+- `android/actnote-upload.jks` and `android/keystore.properties`: copy both to two places (USB drive + Google Drive).
+- The upload key password: in your password manager.
+- Upload key SHA-256 (printed by `npm run release`): `CD:34:A6:52:A7:D8:F5:56:EA:A9:3D:CB:81:80:AE:01:81:C7:B0:86:D6:86:91:96:C5:83:15:FF:E2:74:93:16`
 
-Anything compiled into an APK can be extracted, so the app never contains a key. Pick one:
+## 1. Developer account (once)
 
-- **Recommended — your own proxy.** Deploy `server/ai-proxy-worker.js` (instructions are at the top of that file; Cloudflare's free tier is enough). Then create `.env.production`:
+1. Go to <https://play.google.com/console>, sign in with the Google account that should own ActNote, pay the one-time US$25 and finish identity verification (can take a few days).
+2. New **personal** accounts must run a **closed test with at least 12 testers for 14 days** before they can publish to production.
 
-  ```
-  VITE_AI_URL=https://actnote-ai.<your-subdomain>.workers.dev
-  ```
+## 2. Create the app
 
-  Every user gets AI planning out of the box and your key stays on the server.
+**Create app** → App name `ActNote` → Default language English → App → Free → accept the declarations.
 
-- **No backend.** Ship as-is. ActNote plans on the device with its built-in planner, and users who want AI can paste their own Groq key in Settings › AI planner.
+## 3. App content (left menu: Policy › App content)
 
-For local development only, put the new key in `.env.local` as `VITE_GROQ_API_KEY=...`. That value is ignored in production builds.
+Answer each section from `store/data-safety.md`:
+- Privacy policy → `https://actnote-ai.actnote.workers.dev/privacy`
+- Ads → No
+- App access → All functionality available without special access
+- Content rating → fill the questionnaire (no violence, no user-to-user chat, no purchases) → Everyone
+- Target audience → 13 and over
+- Data safety → exactly as in `store/data-safety.md`
+- Government / financial / health / news → No
 
-## 3. Create your upload key (once)
+## 4. Store listing
 
-```bash
-keytool -genkeypair -v -keystore actnote-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias actnote
-```
+**Grow users › Store presence › Main store listing**: paste the texts from `store/listing.md`, upload the icon, feature graphic and the six screenshots in order (01 → 06). Category Productivity, contact email actnote.ai@gmail.com.
 
-Move `actnote-upload.jks` into the `android/` folder and create `android/keystore.properties`:
+## 5. Closed test (required first for new personal accounts)
 
-```
-storeFile=actnote-upload.jks
-storePassword=YOUR_PASSWORD
-keyAlias=actnote
-keyPassword=YOUR_PASSWORD
-```
+1. **Test and release › Testing › Closed testing → Create track** (or use "Alpha").
+2. Add testers: an email list of 12+ people (friends, classmates). Each one must accept the opt-in link Play gives you and keep the app installed.
+3. **Create new release** → Play App Signing: accept "Use Google-generated key" (recommended) → upload `app-release.aab` → release notes from `store/listing.md` → Review → **Start rollout**.
+4. Wait 14 days with 12+ testers opted in, then **Apply for production** from the Dashboard and answer Google's questions about the test.
 
-Back up both files somewhere safe. They are already in `.gitignore`. If you lose them you cannot update the app.
+## 6. Production
 
-## 4. Build the release bundle
+**Production → Create new release** → add the same bundle from the library → roll out to 20% → after a couple of days without problems, 100%.
 
-Requires JDK 21 (installed at `C:\Program Files\Java\jdk-21.0.11`) and the Android SDK.
+## Every later update
 
-```bash
-npm run release
-```
+1. Raise `"version"` in `package.json` (1.0.0 → 1.0.1). Android's versionCode follows automatically.
+2. `npm run release` — it stops with a clear list if anything is wrong (key, server, privacy page, version).
+3. Upload the new `app-release.aab` to the track you want.
 
-The file to upload is `android/app/build/outputs/bundle/release/app-release.aab`.
+Prompt-only fixes don't need a store update: change `src/ai/prompts.ts`, then `npm run server:deploy`.
 
-For every later update, raise `versionCode` (1 → 2 → 3…) and `versionName` in `android/app/build.gradle` first.
+## Test on a real phone first
 
-To try a build on your phone without signing: `npm run android:apk`, then install `android/app/build/outputs/apk/debug/app-debug.apk`.
+Still to check by hand (not yet done on a device):
+- [ ] Voice: speak two sentences with a pause, plus one in Hinglish; both should appear in the box.
+- [ ] Night reminder: set it 2–3 minutes ahead, lock the phone, check it arrives and opens ActNote.
+- [ ] Morning: after a night dump with the lock on, the morning notification says you told yourself something important, without revealing the task.
 
-## 5. Host the privacy policy
-
-Google Play requires a public URL. The policy lives in `legal/privacy-policy.html`; the contact email is filled in from `VITE_CONTACT_EMAIL` at build time. Host it (the AI server serves it at /privacy), put that address in `VITE_PRIVACY_URL`, and paste it into the Play Console.
-
-## 6. Play Console
-
-1. Create a developer account at <https://play.google.com/console> (one-time US$25). New personal accounts must run a **closed test with 12 testers for 14 days** before they can publish to production.
-2. Create app → name **ActNote**, type App, Free.
-3. **Store listing**
-   - Icon: `assets/play-store-icon-512.png`
-   - Feature graphic: 1024 × 500 (you need to make this)
-   - Phone screenshots: at least 2 (take them from the app — the sealed envelope, the opened message, Night and Progress are the strongest)
-   - Short description (80 chars max), e.g. *Empty your head at night. Wake up to a clear plan for tomorrow.*
-4. **App content**
-   - Privacy policy URL (step 5)
-   - Ads: No
-   - Target audience: 13+ (avoid the children's categories)
-   - **Data safety** — answer honestly:
-     - Data collected: *none stored by the developer.*
-     - Data shared: if AI is enabled, "App activity › Other user-generated content" (the brain-dump text) is sent to a third party (Groq) for app functionality, encrypted in transit, not used for advertising.
-     - Users can delete their data: yes (Settings › Delete all data).
-   - **Permissions** you will be asked about:
-     - `RECORD_AUDIO` — voice capture of the user's notes, only while they are recording.
-     - `POST_NOTIFICATIONS` — reminders the user sets.
-5. Upload the `.aab` to a closed-testing track, add testers, then promote to production when the test period is done.
-
-## 7. Test on a real phone before you submit
-
-These can't be verified in a browser and need a real device:
-
-- [ ] Voice capture: tap the mic, speak two sentences with a pause, confirm both appear in the text box.
-- [ ] Notifications: allow them in onboarding, set the night reminder a few minutes ahead, lock the phone, confirm it arrives and opens the Night screen.
-- [ ] Morning notification after a night dump says you told yourself something important, without revealing the task, and opens the sealed envelope.
-- [ ] Android back button closes sheets, then returns to Today, then exits.
-- [ ] Layout isn't hidden behind the status bar or gesture bar.
+Already checked on a real phone (OPPO, Android 17): AI planning through the server, drag between priorities (handle and long-press), tick, back button, mic permission prompt, notifications permission prompt, data surviving an app update, dialogs readable.

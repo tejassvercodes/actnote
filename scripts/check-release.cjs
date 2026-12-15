@@ -57,6 +57,15 @@ async function main() {
     else if (email && !page.body.includes(email)) fail(`The privacy policy at ${privacyUrl} doesn't show ${email}. Redeploy the server with \`npm run server:deploy\`.`)
   }
 
+  // ── Signing ──
+  const androidDir = path.join(root, 'android')
+  const propsFile = path.join(androidDir, 'keystore.properties')
+  if (!fs.existsSync(propsFile)) fail('No signing key yet. Run `npm run android:keygen` once (it asks you for a password), then back up the two files it creates.')
+  else {
+    const store = /^storeFile=(.+)$/m.exec(fs.readFileSync(propsFile, 'utf8'))?.[1]?.trim()
+    if (!store || !fs.existsSync(path.join(androidDir, store))) fail(`android/keystore.properties points to "${store}", which doesn't exist. Restore your backed-up key file into android/.`)
+  }
+
   // ── The committed .env must never hold a secret ──
   const committed = fs.existsSync(path.join(root, '.env')) ? fs.readFileSync(path.join(root, '.env'), 'utf8') : ''
   if (/gsk_[A-Za-z0-9]{10,}/.test(committed) || /^\s*VITE_GROQ_API_KEY\s*=\s*\S/m.test(committed)) {

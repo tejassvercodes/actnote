@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>ActNote feature graphic</title>
+<style>
+  @font-face { font-family: 'Outfit'; src: url('../node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'DM Sans'; src: url('../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
+  body {
+    position: relative;
+    font-family: 'DM Sans', sans-serif;
+    color: #eef1ff;
+    background:
+      radial-gradient(60% 70% at 92% 0%, rgba(99, 112, 255, 0.45) 0%, transparent 70%),
+      radial-gradient(45% 60% at 0% 100%, rgba(245, 200, 66, 0.16) 0%, transparent 70%),
+      radial-gradient(50% 60% at 100% 100%, rgba(139, 92, 246, 0.32) 0%, transparent 70%),
+      linear-gradient(160deg, #13235a 0%, #0b1530 55%, #070f28 100%);
+  }
+  .copy { position: absolute; left: 64px; top: 0; bottom: 0; width: 540px; display: flex; flex-direction: column; justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 30px; }
+  .brand svg { width: 54px; height: 54px; }
+  .brand span { font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 38px; letter-spacing: -0.02em; }
+  h1 { font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 56px; line-height: 1.03; letter-spacing: -0.03em; margin: 0; }
+  h1 em { font-style: normal; color: #f5c842; }
+  p { margin: 22px 0 0; font-size: 21px; line-height: 1.45; color: #aab4d8; max-width: 440px; }
+  .phone {
+    position: absolute; right: 74px; top: 44px; width: 260px; height: 520px;
+    border-radius: 38px; overflow: hidden;
+    border: 6px solid #1e2a55;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transform: rotate(4deg);
+  }
+  .phone img { width: 100%; display: block; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="brand">
+      <svg viewBox="0 0 66 66" aria-hidden="true"><defs><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe58a"/><stop offset="1" stop-color="#f5b82e"/></linearGradient></defs><path d="M38 10 A22 22 0 1 1 14 42 A16 16 0 0 0 38 10Z" fill="url(#m)"/><path d="M27 17 l2 5.5 l5.5 2 l-5.5 2 l-2 5.5 l-2 -5.5 l-5.5 -2 l5.5 -2 z" fill="#fff"/></svg>
+      <span>ActNote</span>
+    </div>
+    <h1>Say it tonight.<br /><em>Do it tomorrow.</em></h1>
+    <p>Empty your head before bed. Wake up to a short, honest plan in your own words.</p>
+  </div>
+  <div class="phone"><img src="screenshots/02-opened-message.png" alt="" /></div>
+</body>
+</html>

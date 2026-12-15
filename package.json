@@ -17,9 +17,11 @@
     "server:logs": "wrangler tail --config server/wrangler.toml",
     "android:sync": "vite build && cap sync android",
     "android:apk": "npm run typecheck && vite build && cap sync android && node scripts/gradle.cjs assembleDebug",
-    "release": "npm run typecheck && vite build --mode production && node scripts/check-release.cjs && cap sync android && node scripts/gradle.cjs bundleRelease",
+    "android:keygen": "node scripts/make-signing-key.cjs",
+    "release": "npm run typecheck && vite build --mode production && node scripts/check-release.cjs && cap sync android && node scripts/gradle.cjs bundleRelease && node scripts/verify-bundle.cjs",
     "android:bundle": "npm run release",
-    "assets": "node assets/render.cjs && capacitor-assets generate --android --iconBackgroundColor #0b1533 --iconBackgroundColorDark #0b1533 --splashBackgroundColor #0b1533 --splashBackgroundColorDark #0b1533"
+    "assets": "node assets/render.cjs && capacitor-assets generate --android --iconBackgroundColor #0b1533 --iconBackgroundColorDark #0b1533 --splashBackgroundColor #0b1533 --splashBackgroundColorDark #0b1533",
+    "store:screenshots": "node scripts/store-screenshots.cjs"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^7.0.1",
