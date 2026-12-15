@@ -252,7 +252,7 @@ function PlannedView({ state, day, isTomorrow, streak, onAddMore, onOpenProgress
         <Icon name="plus" size={17} /> Remembered something else?
       </Btn>
       <p className="mt-5 text-center text-[13px] leading-relaxed text-dim">
-        {isTomorrow ? `🔒 Sealed at ${sealTime(day)}. You’ll forget this by morning — NightNote won’t.${state.settings.morningOn ? ` It opens at ${formatTime(state.settings.morningTime)}.` : ''}` : 'You’re set. Head to Today and start with the first one.'}
+        {isTomorrow ? `🔒 Sealed at ${sealTime(day)}. You’ll forget this by morning — ActNote won’t.${state.settings.morningOn ? ` It opens at ${formatTime(state.settings.morningTime)}.` : ''}` : 'You’re set. Head to Today and start with the first one.'}
       </p>
     </div>
   )

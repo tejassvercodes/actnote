@@ -41,13 +41,13 @@ export function PrivacyText() {
   return (
     <div className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-dim">
       <p>
-        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s private storage. NightNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
+        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s private storage. ActNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
       </p>
       <p>
-        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump is sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by NightNote. If AI is off or unreachable, planning happens entirely on your device.
+        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump is sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by ActNote. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
-        <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. NightNote does not record or keep audio.
+        <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. ActNote does not record or keep audio.
       </p>
       <p>
         <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
@@ -112,7 +112,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = `nightnote-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `actnote-backup-${new Date().toISOString().slice(0, 10)}.json`
       a.click()
       URL.revokeObjectURL(url)
     }
@@ -129,7 +129,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       toast('Backup restored', 'success')
       setImportText('')
       setSheet(null)
-    } else toast('That doesn’t look like a NightNote backup', 'error')
+    } else toast('That doesn’t look like a ActNote backup', 'error')
   }
 
   const mode = getAIMode()
@@ -139,7 +139,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       <div className="scroll-area anim-screen nav-pad min-h-0 flex-1 px-6 pb-10 pt-7">
         <Header icon="gear" />
         <h1 className="font-display text-[28px] font-extrabold tracking-tight text-ink">Settings</h1>
-        <p className="mb-6 text-[13px] text-dim">Tune NightNote to your rhythm</p>
+        <p className="mb-6 text-[13px] text-dim">Tune ActNote to your rhythm</p>
 
         <Group title="Your rhythm">
           <Row icon="moon" label="Brain dump opens" sub="Start of your evening window" below={<TimeInput label="Brain dump opens at" value={s.captureOpensAt} onChange={(v) => set({ captureOpensAt: v })} />} />
@@ -166,7 +166,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           {!isNative && <p className="py-3 text-[12px] leading-relaxed text-dim">Reminders are delivered by the Android app. They aren’t available in the browser preview.</p>}
           {isNative && notifOk === false && (
             <div className="flex items-center justify-between gap-3 py-3">
-              <p className="text-[12px] leading-snug text-bad">Notifications are off for NightNote, so reminders can’t be shown.</p>
+              <p className="text-[12px] leading-snug text-bad">Notifications are off for ActNote, so reminders can’t be shown.</p>
               <Btn size="sm" onClick={async () => setNotifOk(await requestNotifications())}>
                 Allow
               </Btn>
@@ -223,12 +223,12 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           </button>
         </Group>
 
-        <p className="mt-6 text-center text-[12px] text-dim">NightNote v{env.appVersion}</p>
+        <p className="mt-6 text-center text-[12px] text-dim">ActNote v{env.appVersion}</p>
       </div>
 
       {sheet === 'ai' && (
         <Sheet onClose={() => setSheet(null)} title="AI planner key">
-          <p className="mb-4 text-[13.5px] leading-relaxed text-dim">NightNote plans with Groq’s AI. Paste your own free API key from console.groq.com. It’s stored only on this device. Without a key, NightNote plans on your device instead.</p>
+          <p className="mb-4 text-[13.5px] leading-relaxed text-dim">ActNote plans with Groq’s AI. Paste your own free API key from console.groq.com. It’s stored only on this device. Without a key, ActNote plans on your device instead.</p>
           <input type="password" autoComplete="off" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="gsk_…" aria-label="Groq API key" className="mb-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3.5 text-[15px] text-ink outline-none focus:border-accent" />
           <Btn
             full

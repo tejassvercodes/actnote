@@ -109,8 +109,8 @@ export function Onboarding({ state }: { state: AppState }) {
   const [step, setStep] = useState(0)
   const s = state.settings
   const slides = [
-    { icon: 'moon', title: 'Empty your head at night', body: 'Before bed, say or type everything on your mind. NightNote turns the mess into a short, realistic plan for tomorrow — and sets your worries aside.' },
-    { icon: 'sun', title: 'Wake up to a message from yourself', body: 'By morning you’ll have forgotten what felt so important. NightNote seals it overnight and hands you one thing to do, in your own words.' },
+    { icon: 'moon', title: 'Empty your head at night', body: 'Before bed, say or type everything on your mind. ActNote turns the mess into a short, realistic plan for tomorrow — and sets your worries aside.' },
+    { icon: 'sun', title: 'Wake up to a message from yourself', body: 'By morning you’ll have forgotten what felt so important. ActNote seals it overnight and hands you one thing to do, in your own words.' },
     { icon: 'lock', title: 'Days are for doing', body: `Brain dumps stay locked until ${formatTime(s.captureOpensAt)} so you don’t spend the morning re-planning. You can always add a task by hand or park a thought for tonight.` },
   ]
   const last = step === slides.length

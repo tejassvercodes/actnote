@@ -1,8 +1,8 @@
-# NightNote 🌙
+# ActNote 🌙
 
 Empty your head at night. Wake up to a plan.
 
-NightNote is a nightly brain-dump app: speak or type everything on your mind before bed, and it turns the mess into a short, realistic mission for tomorrow.
+ActNote is a nightly brain-dump app: speak or type everything on your mind before bed, and it turns the mess into a short, realistic mission for tomorrow.
 
 ## How it works
 
@@ -13,7 +13,7 @@ NightNote is a nightly brain-dump app: speak or type everything on your mind bef
 - **Progress** — your streak (with freezes), this week at a glance, a 12-week heatmap and all-time totals.
 - **Reminders** — a night nudge, a morning notification with your first task, and a midday nudge if tasks are still open.
 
-All data stays on the device. AI planning is optional; without it NightNote plans on-device.
+All data stays on the device. AI planning is optional; without it ActNote plans on-device.
 
 ## Development
 

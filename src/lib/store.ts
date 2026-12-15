@@ -92,6 +92,8 @@ export const DEFAULT_SETTINGS: Settings = {
   aiEnabled: true,
 }
 
+// The app was called NightNote when this key was chosen. Users never see it, and
+// renaming it would mean migrating everyone's saved data, so it stays.
 const STORAGE_KEY = 'nightnote.v2'
 
 /**
@@ -271,7 +273,7 @@ function load(): AppState {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (stored) return sanitizeState(migrate(JSON.parse(stored)))
   } catch (e) {
-    console.error('NightNote: could not read saved data', e)
+    console.error('ActNote: could not read saved data', e)
   }
   return migrateV1() ?? freshState()
 }
@@ -569,13 +571,14 @@ export const actions = {
   },
 
   exportData(): string {
-    return JSON.stringify({ app: 'NightNote', exportedAt: new Date().toISOString(), data: state }, null, 2)
+    return JSON.stringify({ app: 'ActNote', exportedAt: new Date().toISOString(), data: state }, null, 2)
   },
 
   importData(json: string): boolean {
     try {
       const parsed = JSON.parse(json)
-      const data = parsed?.app === 'NightNote' ? parsed.data : parsed
+      // Backups made before the rename say 'NightNote'.
+      const data = parsed?.app === 'ActNote' || parsed?.app === 'NightNote' ? parsed.data : parsed
       if (!data || typeof data !== 'object' || typeof data.days !== 'object') return false
       commit({ ...sanitizeState(migrate(data)), onboarded: true })
       return true

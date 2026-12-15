@@ -1,4 +1,4 @@
-// NightNote's AI server: a Cloudflare Worker that keeps the Groq key off phones.
+// ActNote's AI server: a Cloudflare Worker that keeps the Groq key off phones.
 //
 //   POST /v1/plan    brain dump → plan        body: { input: { thought, ctx } }
 //   POST /v1/trim    lighten a task list      body: { input: { tasks } }
@@ -120,7 +120,7 @@ export default {
 
     if (request.method === 'GET' && (url.pathname === '/privacy' || url.pathname === '/privacy-policy')) {
       const email = env.CONTACT_EMAIL?.trim()
-      const contact = email ? `<a href="mailto:${email}"><strong>${email}</strong></a>` : 'the email address on the NightNote Google Play page'
+      const contact = email ? `<a href="mailto:${email}"><strong>${email}</strong></a>` : 'the email address on the ActNote Google Play page'
       return new Response(policyTemplate.split('{{CONTACT}}').join(contact), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } })
     }
 

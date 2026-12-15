@@ -14,10 +14,10 @@ def versionParts = appVersion.tokenize('.-+').take(3).collect { it as int }
 def appVersionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
 
 android {
-    namespace = "com.nightnote.app"
+    namespace = "com.actnote.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.nightnote.app"
+        applicationId "com.actnote.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode appVersionCode

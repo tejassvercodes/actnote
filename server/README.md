@@ -1,4 +1,4 @@
-# NightNote AI server
+# ActNote AI server
 
 A Cloudflare Worker (free plan is enough to start) that keeps the Groq key off phones.
 The app sends the brain dump here; the server adds the key, the prompts and the model
@@ -23,11 +23,11 @@ The prompts are `src/ai/prompts.ts`, shared with the app. Change a prompt, run
    ```
    VITE_CONTACT_EMAIL=you@example.com
    ```
-4. `npm run server:deploy` — prints the server's address, like `https://nightnote-ai.<your-name>.workers.dev`.
+4. `npm run server:deploy` — prints the server's address, like `https://actnote-ai.<your-name>.workers.dev`.
 5. Add that address to `.env.production`:
    ```
-   VITE_AI_URL=https://nightnote-ai.<your-name>.workers.dev
-   VITE_PRIVACY_URL=https://nightnote-ai.<your-name>.workers.dev/privacy
+   VITE_AI_URL=https://actnote-ai.<your-name>.workers.dev
+   VITE_PRIVACY_URL=https://actnote-ai.<your-name>.workers.dev/privacy
    ```
 6. Delete every old Groq key at console.groq.com that isn't the one from step 2.
 

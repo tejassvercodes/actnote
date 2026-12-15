@@ -1,4 +1,4 @@
-// Where NightNote keeps its data.
+// Where ActNote keeps its data.
 //
 // On Android the source of truth is Capacitor Preferences (the app's own
 // SharedPreferences file). Android never clears it to free space, and it is the
@@ -32,7 +32,7 @@ function writeLocal(key: string, value: string | null) {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
   } catch (e) {
-    console.error('NightNote: could not write to WebView storage', e)
+    console.error('ActNote: could not write to WebView storage', e)
   }
 }
 
@@ -53,7 +53,7 @@ export async function restoreStorage(): Promise<void> {
       }
     } catch (e) {
       // Fall back to whatever the WebView has; the next save retries native.
-      console.error('NightNote: could not read native storage', e)
+      console.error('ActNote: could not read native storage', e)
     }
   }
 }
@@ -71,7 +71,7 @@ async function flush(): Promise<void> {
       if (value === null) await Preferences.remove({ key })
       else await Preferences.set({ key, value })
     } catch (e) {
-      console.error('NightNote: could not save to native storage', e)
+      console.error('ActNote: could not save to native storage', e)
     }
   }
   flushing = null
@@ -90,7 +90,7 @@ export function flushStorage(): Promise<void> {
   return flushing ?? Promise.resolve()
 }
 
-/** Wipes everything NightNote stored, native and WebView. */
+/** Wipes everything ActNote stored, native and WebView. */
 export async function clearAllStorage(): Promise<void> {
   pending.clear()
   try {
@@ -103,7 +103,7 @@ export async function clearAllStorage(): Promise<void> {
     try {
       await Preferences.clear()
     } catch (e) {
-      console.error('NightNote: could not clear native storage', e)
+      console.error('ActNote: could not clear native storage', e)
     }
   }
 }

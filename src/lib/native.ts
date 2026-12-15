@@ -36,7 +36,7 @@ export function onAppResume(handler: () => void): () => void {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-const CHANNEL = 'nightnote-reminders'
+const CHANNEL = 'actnote-reminders'
 // Every notification is scheduled with isExactNotification: false. The plugin's default
 // (true) sends the user to Android's "Alarms & reminders" settings on each schedule call.
 
@@ -74,7 +74,7 @@ const NIGHT_PROMPTS = [
   'What’s still on your mind? Put it down and sleep lighter.',
   'Tomorrow goes better when it’s decided tonight.',
   'One quick brain dump and tomorrow is planned.',
-  'What would make tomorrow a win? Tell NightNote.',
+  'What would make tomorrow a win? Tell ActNote.',
   'Don’t carry it to bed. Dump it here.',
   'Your future self is asking for a plan.',
 ]

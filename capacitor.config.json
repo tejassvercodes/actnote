@@ -1,6 +1,6 @@
 {
-  "appId": "com.nightnote.app",
-  "appName": "NightNote",
+  "appId": "com.actnote.app",
+  "appName": "ActNote",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",

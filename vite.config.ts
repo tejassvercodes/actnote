@@ -41,10 +41,10 @@ export default defineConfig(({ mode }) => {
 function privacyPolicy(env: Record<string, string>): Plugin {
   const template = path.resolve(import.meta.dirname, 'legal/privacy-policy.html')
   return {
-    name: 'nightnote-privacy-policy',
+    name: 'actnote-privacy-policy',
     generateBundle() {
       const email = env.VITE_CONTACT_EMAIL?.trim()
-      const contact = email ? `<a href="mailto:${email}"><strong>${email}</strong></a>` : 'the email address on the NightNote Google Play page'
+      const contact = email ? `<a href="mailto:${email}"><strong>${email}</strong></a>` : 'the email address on the ActNote Google Play page'
       const html = fs.readFileSync(template, 'utf8').split('{{CONTACT}}').join(contact)
       this.emitFile({ type: 'asset', fileName: 'privacy-policy.html', source: html })
     },

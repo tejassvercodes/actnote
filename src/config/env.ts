@@ -1,4 +1,4 @@
-// Every build-time setting NightNote uses, read and checked in one place.
+// Every build-time setting ActNote uses, read and checked in one place.
 // No other file reads import.meta.env, except literal import.meta.env.DEV checks:
 // those must stay literal so the bundler removes dev-only code from release builds.
 //
@@ -27,13 +27,13 @@ function list(name: string): string[] {
 
 function number(name: string, min: number, max: number): number {
   const value = Number(text(name))
-  if (!Number.isFinite(value)) throw new Error(`NightNote config: ${name} must be a number (see .env.example).`)
+  if (!Number.isFinite(value)) throw new Error(`ActNote config: ${name} must be a number (see .env.example).`)
   return Math.min(max, Math.max(min, value))
 }
 
 function required(name: string): string {
   const value = text(name)
-  if (!value) throw new Error(`NightNote config: ${name} is not set (see .env.example).`)
+  if (!value) throw new Error(`ActNote config: ${name} is not set (see .env.example).`)
   return value
 }
 
@@ -50,7 +50,7 @@ export const env = {
   /** Models to try, best first. A busy or failing model is skipped for a while. */
   aiModels: (() => {
     const models = list('VITE_AI_MODELS')
-    if (!models.length) throw new Error('NightNote config: VITE_AI_MODELS is empty (see .env.example).')
+    if (!models.length) throw new Error('ActNote config: VITE_AI_MODELS is empty (see .env.example).')
     return models
   })(),
   /** How long one AI request may take before the on-device planner takes over. */

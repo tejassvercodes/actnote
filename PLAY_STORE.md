@@ -1,4 +1,4 @@
-# Publishing NightNote on Google Play
+# Publishing ActNote on Google Play
 
 Everything in the project is ready for a release build. These are the steps that only you can do, in order.
 
@@ -16,27 +16,27 @@ Anything compiled into an APK can be extracted, so the app never contains a key.
 - **Recommended — your own proxy.** Deploy `server/ai-proxy-worker.js` (instructions are at the top of that file; Cloudflare's free tier is enough). Then create `.env.production`:
 
   ```
-  VITE_AI_URL=https://nightnote-ai.<your-subdomain>.workers.dev
+  VITE_AI_URL=https://actnote-ai.<your-subdomain>.workers.dev
   ```
 
   Every user gets AI planning out of the box and your key stays on the server.
 
-- **No backend.** Ship as-is. NightNote plans on the device with its built-in planner, and users who want AI can paste their own Groq key in Settings › AI planner.
+- **No backend.** Ship as-is. ActNote plans on the device with its built-in planner, and users who want AI can paste their own Groq key in Settings › AI planner.
 
 For local development only, put the new key in `.env.local` as `VITE_GROQ_API_KEY=...`. That value is ignored in production builds.
 
 ## 3. Create your upload key (once)
 
 ```bash
-keytool -genkeypair -v -keystore nightnote-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias nightnote
+keytool -genkeypair -v -keystore actnote-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias actnote
 ```
 
-Move `nightnote-upload.jks` into the `android/` folder and create `android/keystore.properties`:
+Move `actnote-upload.jks` into the `android/` folder and create `android/keystore.properties`:
 
 ```
-storeFile=nightnote-upload.jks
+storeFile=actnote-upload.jks
 storePassword=YOUR_PASSWORD
-keyAlias=nightnote
+keyAlias=actnote
 keyPassword=YOUR_PASSWORD
 ```
 
@@ -63,7 +63,7 @@ Google Play requires a public URL. The policy lives in `legal/privacy-policy.htm
 ## 6. Play Console
 
 1. Create a developer account at <https://play.google.com/console> (one-time US$25). New personal accounts must run a **closed test with 12 testers for 14 days** before they can publish to production.
-2. Create app → name **NightNote**, type App, Free.
+2. Create app → name **ActNote**, type App, Free.
 3. **Store listing**
    - Icon: `assets/play-store-icon-512.png`
    - Feature graphic: 1024 × 500 (you need to make this)

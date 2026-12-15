@@ -1,4 +1,4 @@
-// NightNote runs on a "logical day" that starts at 4 AM, so a brain dump at
+// ActNote runs on a "logical day" that starts at 4 AM, so a brain dump at
 // 1 AM still belongs to the night before and plans the same "tomorrow".
 
 export const DAY_START_HOUR = 4

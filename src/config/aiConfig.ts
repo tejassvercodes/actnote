@@ -1,4 +1,4 @@
-// How NightNote reaches its AI model.
+// How ActNote reaches its AI model.
 //
 // 1. VITE_AI_URL  — your own AI server that holds the Groq key (see server/).
 //    This is the only safe way to ship AI to every user of a published app.

@@ -15,7 +15,7 @@ export const TASK_OPTIONS: Record<AITask, { maxTokens: number; reasoning?: 'low'
 
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 
-export const PLANNER_PROMPT = `You are the planning engine inside NightNote. People use it late at night to empty their head, and they forget most of it by morning. Many of them procrastinate. Your job is to turn a messy brain dump into a plan they will actually do: short, honest, and in their own words.
+export const PLANNER_PROMPT = `You are the planning engine inside ActNote. People use it late at night to empty their head, and they forget most of it by morning. Many of them procrastinate. Your job is to turn a messy brain dump into a plan they will actually do: short, honest, and in their own words.
 
 STEP 1 — INVENTORY (fill "inventory" before anything else)
 Go through the brain dump from start to finish and list every separate thing the user mentioned, in order, without skipping any. For each one give:
@@ -102,7 +102,7 @@ export function describeContext(thought: string, ctx: PlanContext): string {
 
 // ─── Smart Trim ───────────────────────────────────────────────────────────────
 
-export const TRIM_PROMPT = `You lighten an overwhelmed person's task list inside NightNote.
+export const TRIM_PROMPT = `You lighten an overwhelmed person's task list inside ActNote.
 
 Rules:
 - Keep every "high" priority task, with the same id and text.

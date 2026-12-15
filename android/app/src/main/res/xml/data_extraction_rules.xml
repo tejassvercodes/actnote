@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12+: what goes into the user's Google backup and device-to-device transfer.
-     Only NightNote's own data (Capacitor Preferences → CapacitorStorage.xml) is included.
+     Only ActNote's own data (Capacitor Preferences → CapacitorStorage.xml) is included.
      WebView storage is left out: it is only a mirror, and it may hold a Groq key the user pasted. -->
 <data-extraction-rules>
     <cloud-backup>

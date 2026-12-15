@@ -289,7 +289,7 @@ export function Header({ icon, children }: { icon: 'moon' | 'sun' | 'chart' | 'g
     <div className="mb-6 flex items-center justify-between">
       <div className="flex items-center gap-2 text-accent">
         <Icon name={icon} size={22} fill={icon === 'moon'} />
-        <span className="font-display text-[20px] font-bold tracking-tight text-ink">NightNote</span>
+        <span className="font-display text-[20px] font-bold tracking-tight text-ink">ActNote</span>
       </div>
       {children}
     </div>

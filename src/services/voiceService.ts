@@ -68,7 +68,7 @@ export class VoiceSession {
       let perm = await SpeechRecognition.checkPermissions()
       if (perm.speechRecognition !== 'granted') perm = await SpeechRecognition.requestPermissions()
       if (perm.speechRecognition !== 'granted') {
-        this.fail('Microphone permission is off. Allow it in Android Settings › Apps › NightNote, or type instead.')
+        this.fail('Microphone permission is off. Allow it in Android Settings › Apps › ActNote, or type instead.')
         return
       }
 

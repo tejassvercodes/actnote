@@ -1,4 +1,4 @@
-package com.nightnote.app;
+package com.actnote.app;
 
 import com.getcapacitor.BridgeActivity;
 

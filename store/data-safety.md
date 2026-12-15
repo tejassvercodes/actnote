@@ -1,10 +1,10 @@
-# Google Play — Data safety answers for NightNote 1.0.0
+# Google Play — Data safety answers for ActNote 1.0.0
 
 Copy these into **Play Console › App content › Data safety**. They describe what the
 app actually does (checked against the code on 15 Dec 2026). If the app changes how
 it handles data, update this file and the form together.
 
-## How NightNote handles data, in one paragraph
+## How ActNote handles data, in one paragraph
 
 Tasks, brain dumps, streaks and settings are stored only on the phone. There are no
 accounts, no analytics and no ads. When AI planning is on, the brain-dump text (and the
