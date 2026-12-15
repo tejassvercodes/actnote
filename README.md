@@ -37,7 +37,7 @@ location.reload()
 
 ```bash
 npm run android:apk      # debug APK for your own phone
-npm run android:bundle   # signed release .aab for Google Play
+npm run release          # checks everything, then builds the signed .aab for Google Play
 npm run assets           # regenerate icons and splash from assets/*.svg
 ```
 

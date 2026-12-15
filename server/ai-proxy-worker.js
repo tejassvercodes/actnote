@@ -10,7 +10,7 @@
  *   wrangler secret put GROQ_API_KEY --name nightnote-ai
  *
  * Then put the Worker URL in .env.production before building the app:
- *   VITE_AI_PROXY_URL=https://nightnote-ai.<your-subdomain>.workers.dev
+ *   VITE_AI_URL=https://nightnote-ai.<your-subdomain>.workers.dev
  *
  * Recommended: in the Cloudflare dashboard add a Rate Limiting rule for this
  * Worker (for example 30 requests per minute per IP) so nobody can run up your

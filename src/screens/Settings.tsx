@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { actions, toast, type AppState, type Settings } from '../lib/store'
 import { getAIMode, getUserKey, setUserKey } from '../config/aiConfig'
+import { env } from '../config/env'
 import { testConnection } from '../services/groqService'
 import { isNative, notificationsAllowed, requestNotifications } from '../lib/native'
 import { formatTime } from '../lib/dates'
 import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
 
-export const APP_VERSION = '1.0.0'
 
 function Row({ icon, label, sub, below, children }: { icon: string; label: string; sub?: string; /** Extra control on its own line under the label, so it can never collide with the switch. */ below?: ReactNode; children?: ReactNode }) {
   return (
@@ -41,10 +41,10 @@ export function PrivacyText() {
   return (
     <div className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-dim">
       <p>
-        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s local storage. NightNote has no accounts and no analytics, and we never see your data.
+        <b className="text-ink">Your notes stay on your device.</b> Tasks, brain dumps, streaks and settings are stored only in this app’s private storage. NightNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
       </p>
       <p>
-        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump (and your task list for Smart Trim and the weekly coach) is sent to Groq, Inc. to be turned into a plan. It is sent only when you press the button, and is not stored by NightNote. If AI is off or unreachable, planning happens entirely on your device.
+        <b className="text-ink">AI planning.</b> When AI is enabled, the text of your brain dump is sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of task names and counts for the coach line on Progress. None of it is stored by NightNote. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
         <b className="text-ink">Microphone.</b> Used only while you hold a voice capture open, to turn speech into text using your device’s speech service. NightNote does not record or keep audio.
@@ -55,6 +55,21 @@ export function PrivacyText() {
       <p>
         <b className="text-ink">Your control.</b> Export a copy or delete everything at any time from Settings › Your data. Uninstalling the app removes all data.
       </p>
+      {(env.contactEmail || env.privacyUrl) && (
+        <p>
+          <b className="text-ink">Questions.</b>{' '}
+          {env.contactEmail && (
+            <>
+              Write to <a className="text-accent underline" href={`mailto:${env.contactEmail}`}>{env.contactEmail}</a>.{' '}
+            </>
+          )}
+          {env.privacyUrl && (
+            <a className="text-accent underline" href={env.privacyUrl} target="_blank" rel="noreferrer">
+              Read the full privacy policy
+            </a>
+          )}
+        </p>
+      )}
     </div>
   )
 }
@@ -197,7 +212,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           </button>
         </Group>
 
-        <p className="mt-6 text-center text-[12px] text-dim">NightNote v{APP_VERSION}</p>
+        <p className="mt-6 text-center text-[12px] text-dim">NightNote v{env.appVersion}</p>
       </div>
 
       {sheet === 'ai' && (

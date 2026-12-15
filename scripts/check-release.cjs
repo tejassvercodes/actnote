@@ -1,16 +1,73 @@
-// Stops a Play Store build from shipping with an AI key inside it.
-// Anything compiled into the app can be pulled out of the APK, so a release
-// must get its AI through VITE_AI_PROXY_URL (or ship with no key at all).
+// Runs before every Play Store build (`npm run release`) and stops it if anything
+// would ship wrong: a key inside the app, a missing release setting, a dev-only
+// value, or leftover dev code. Every problem is listed at once.
+//
+// Test builds (`npm run android:apk`) don't run this, so AI keeps working on your
+// own phone with the key in .env.local.
+
 const fs = require('fs')
 const path = require('path')
 
-const assets = path.join(__dirname, '..', 'dist', 'assets')
-const leaked = fs.existsSync(assets) ? fs.readdirSync(assets).filter((f) => f.endsWith('.js') && /gsk_[A-Za-z0-9]{20,}/.test(fs.readFileSync(path.join(assets, f), 'utf8'))) : []
+const root = path.join(__dirname, '..')
+const dist = path.join(root, 'dist')
+const problems = []
+const fail = (msg) => problems.push(msg)
 
-if (leaked.length) {
-  console.error('\n✖ Release build stopped: a Groq API key is compiled into the app (' + leaked.join(', ') + ').')
-  console.error('  Remove VITE_GROQ_API_KEY from .env.local / .env.production and use VITE_AI_PROXY_URL instead.')
-  console.error('  See PLAY_STORE.md, step 2. (Test builds with `npm run android:apk` are not affected.)\n')
-  process.exit(1)
+const isLocal = (url) => /^https?:\/\/(localhost|127\.|10\.|192\.168\.|\[::1\])/i.test(url)
+const isHttps = (url) => /^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)
+
+async function main() {
+  const { loadEnv } = await import('vite')
+  const env = loadEnv('production', root, 'VITE_')
+
+  // ── Settings for the release ──
+  if (env.VITE_GROQ_API_KEY?.trim()) {
+    fail('VITE_GROQ_API_KEY is set. Anyone can pull a key out of a published app.\n    Remove it from .env.local / .env.production (test builds can keep using it via `npm run android:apk`).')
+  }
+  const aiUrl = env.VITE_AI_URL?.trim() || ''
+  if (!aiUrl) fail('VITE_AI_URL is not set. Without your AI server the store app plans on-device only.\n    Put the Worker URL in .env.production (see .env.example).')
+  else if (!isHttps(aiUrl) || isLocal(aiUrl)) fail(`VITE_AI_URL must be a public https address, not "${aiUrl}".`)
+
+  const email = env.VITE_CONTACT_EMAIL?.trim() || ''
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('VITE_CONTACT_EMAIL is missing or not an email address. Google Play shows it to users; set it in .env.production.')
+
+  const privacyUrl = env.VITE_PRIVACY_URL?.trim() || ''
+  if (!isHttps(privacyUrl) || isLocal(privacyUrl)) fail('VITE_PRIVACY_URL must be the public https address of your privacy policy. Set it in .env.production.')
+
+  // ── The committed .env must never hold a secret ──
+  const committed = fs.existsSync(path.join(root, '.env')) ? fs.readFileSync(path.join(root, '.env'), 'utf8') : ''
+  if (/gsk_[A-Za-z0-9]{10,}/.test(committed) || /^\s*VITE_GROQ_API_KEY\s*=\s*\S/m.test(committed)) {
+    fail('.env contains an API key. .env is committed to git: move the key to .env.local and revoke it at console.groq.com.')
+  }
+
+  // ── Version ──
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  if (!/^\d+\.\d{1,2}\.\d{1,2}$/.test(version)) fail(`package.json version "${version}" must look like 1.2.3 (minor and patch below 100), because the Android versionCode is built from it.`)
+
+  // ── What actually went into the build ──
+  const assets = path.join(dist, 'assets')
+  if (!fs.existsSync(assets)) fail('dist/ is missing. Run the web build first (`npm run release` does this).')
+  else {
+    const js = fs.readdirSync(assets).filter((f) => f.endsWith('.js'))
+    for (const file of js) {
+      const code = fs.readFileSync(path.join(assets, file), 'utf8')
+      if (/gsk_[A-Za-z0-9]{20,}/.test(code)) fail(`A Groq API key is compiled into dist/assets/${file}.`)
+      if (code.includes('nn.debugClockOffsetMs')) fail(`Dev-only test clock is still in dist/assets/${file}. It must sit behind import.meta.env.DEV.`)
+    }
+  }
+  const policy = path.join(dist, 'privacy-policy.html')
+  if (!fs.existsSync(policy)) fail('dist/privacy-policy.html was not generated.')
+  else if (fs.readFileSync(policy, 'utf8').includes('{{CONTACT}}')) fail('The privacy policy still has the {{CONTACT}} placeholder.')
+
+  if (problems.length) {
+    console.error(`\n✖ Release build stopped. ${problems.length} thing${problems.length === 1 ? '' : 's'} to fix:\n`)
+    problems.forEach((p, i) => console.error(`  ${i + 1}. ${p}\n`))
+    process.exit(1)
+  }
+  console.log(`✓ Release checks passed (v${version}, AI via ${aiUrl})`)
 }
-console.log('✓ No API key in the release bundle')
+
+main().catch((e) => {
+  console.error('✖ Release check crashed:', e)
+  process.exit(1)
+})

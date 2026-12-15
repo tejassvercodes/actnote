@@ -1,4 +1,5 @@
 import { getAIMode, getApiKey, getProxyUrl } from '../config/aiConfig'
+import { env } from '../config/env'
 import { parseDuration, uid, type Priority, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
 import type { PlanContext } from './planContext'
@@ -21,8 +22,8 @@ export interface Mission {
 
 // ─── Transport ────────────────────────────────────────────────────────────────
 
-// Best first. A model that is unavailable, rate-limited or returns nothing is skipped.
-const CANDIDATE_MODELS = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']
+// Best first, from VITE_AI_MODELS. A model that is unavailable, rate-limited or returns nothing is skipped.
+const CANDIDATE_MODELS = env.aiModels
 
 /** Models that just failed are tried last for a short while, then get their place back. */
 const coolingUntil = new Map<string, number>()
@@ -46,7 +47,7 @@ class AIError extends Error {
 
 async function postJSON(url: string, body: unknown, headers: Record<string, string>): Promise<Response> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 30000)
+  const timer = setTimeout(() => controller.abort(), env.aiTimeoutMs)
   try {
     return await fetch(url, {
       method: 'POST',
@@ -65,13 +66,13 @@ async function callAI(messages: Message[], opts: { maxTokens?: number; temperatu
   const mode = getAIMode()
   if (mode === 'local') throw new AIError('AI is not set up.', 'NO_AI')
 
-  const url = mode === 'proxy' ? getProxyUrl() : 'https://api.groq.com/openai/v1/chat/completions'
+  const url = mode === 'proxy' ? getProxyUrl() : env.groqEndpoint
   const headers: Record<string, string> = mode === 'proxy' ? {} : { Authorization: `Bearer ${getApiKey()}` }
   const models = modelOrder()
   let lastError: Error = new AIError('The AI did not respond.', 'UNKNOWN')
 
   for (const model of models) {
-    const reasoning = opts.reasoning && model.startsWith('openai/gpt-oss') ? { reasoning_effort: opts.reasoning } : {}
+    const reasoning = opts.reasoning && model.includes('gpt-oss') ? { reasoning_effort: opts.reasoning } : {}
     const res = await postJSON(url, { model, messages, temperature: opts.temperature ?? 0.15, max_tokens: opts.maxTokens ?? 1500, response_format: { type: 'json_object' }, ...reasoning }, headers)
     if (!res.ok) {
       const body = await res.json().catch(() => null)

@@ -1,7 +1,0 @@
-{
-  "name": "NightNote",
-  "description": "Empty your head at night. Wake up to a plan.",
-  "requestFramePermissions": [
-    "microphone"
-  ]
-}

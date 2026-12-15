@@ -1,11 +1,20 @@
 node_modules
 dist
-.env
+
+# Environment: .env holds public defaults and IS committed.
+# Anything with secrets or release values stays on your machine.
 .env.local
+.env.*.local
+.env.production
+.env.development
+
+# Signing keys
 *.keystore
 *.jks
+android/keystore.properties
+
+# Android build output
 android/app/build
 android/build
 android/.gradle
 android/local.properties
-android/keystore.properties

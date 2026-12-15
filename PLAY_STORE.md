@@ -16,7 +16,7 @@ Anything compiled into an APK can be extracted, so the app never contains a key.
 - **Recommended — your own proxy.** Deploy `server/ai-proxy-worker.js` (instructions are at the top of that file; Cloudflare's free tier is enough). Then create `.env.production`:
 
   ```
-  VITE_AI_PROXY_URL=https://nightnote-ai.<your-subdomain>.workers.dev
+  VITE_AI_URL=https://nightnote-ai.<your-subdomain>.workers.dev
   ```
 
   Every user gets AI planning out of the box and your key stays on the server.
@@ -47,7 +47,7 @@ Back up both files somewhere safe. They are already in `.gitignore`. If you lose
 Requires JDK 21 (installed at `C:\Program Files\Java\jdk-21.0.11`) and the Android SDK.
 
 ```bash
-npm run android:bundle
+npm run release
 ```
 
 The file to upload is `android/app/build/outputs/bundle/release/app-release.aab`.
@@ -58,7 +58,7 @@ To try a build on your phone without signing: `npm run android:apk`, then instal
 
 ## 5. Host the privacy policy
 
-Google Play requires a public URL. `public/privacy-policy.html` is written for this app — fill in your contact email at the bottom, then host it anywhere (GitHub Pages, Netlify, your Cloudflare Worker's domain) and paste the URL into the Play Console.
+Google Play requires a public URL. The policy lives in `legal/privacy-policy.html`; the contact email is filled in from `VITE_CONTACT_EMAIL` at build time. Host it (the AI server serves it at /privacy), put that address in `VITE_PRIVACY_URL`, and paste it into the Play Console.
 
 ## 6. Play Console
 
