@@ -16,34 +16,24 @@
   <body>
     <main>
       <h1>ActNote Privacy Policy</h1>
-      <p class="muted">Last updated: 15 December 2026</p>
+      <p class="muted">Last updated: 16 December 2026</p>
 
-      <p>ActNote is a personal planning app. It is designed so that your notes stay on your phone. This policy explains exactly what the app does with your information.</p>
+      <p>ActNote saves your tasks, typed notes, settings, progress and generated plan details in private app storage. ActNote has no accounts, advertising or analytics.</p>
 
-      <h2>Information stored on your device</h2>
-      <p>Your typed notes, tasks, progress history, streaks and settings are stored only in the app's private storage on your device. ActNote has no user accounts. The app contains no analytics or advertising software. Online features send the information described below through the developer’s server.</p>
+      <h2>Optional AI planning</h2>
+      <p>When AI is enabled, Generate sends your notes, unordered focus areas, calendar and time, unfinished tasks and recent planning totals through our server to Groq over HTTPS. Smart Trim sends open tasks and time estimates. Opening Progress can request a daily coaching suggestion using completion counts, estimates, streaks and names of repeatedly postponed tasks. Your phone decides priorities.</p>
+      <p>Our server does not store or log your notes, tasks, recordings, transcripts or suggestions. It records operational metadata such as request type, response status, model, clip duration and elapsed time. A random installation identifier and network address are used to limit requests. Groq processes inputs under its own <a href="https://console.groq.com/docs/your-data">data handling and retention policy</a>. Please avoid including sensitive details.</p>
+      <p>You can disable AI during setup or in Settings. If an online request fails, planning can continue locally. The failed request may already have reached the provider.</p>
 
-      <h2>AI planning</h2>
-      <p>If AI planning is enabled, the text you choose to submit — your brain dump when you generate a plan (together with your chosen focus areas in no particular order, calendar and time, unfinished tasks and recent planning totals), your task list when you use Smart Trim, and a summary of how many tasks you planned and finished in the last two weeks for the one-line coach on the Progress screen — is sent over an encrypted connection to Groq, Inc., whose AI model turns it into a plan. The brain dump and task list are sent only when you press the relevant button; the coach summary is sent at most once a day while you view the Progress screen, and can include names of pushed tasks, counts, estimated minutes and streak length. The developer does not keep a copy. Groq processes the text under its own privacy policy, available at <a href="https://groq.com/privacy-policy/">groq.com/privacy-policy</a>. Please avoid including sensitive personal information in notes you send for AI planning.</p>
-      <p>When AI is off, ActNote plans locally. When an online request fails, the app also creates a plan locally. A failed request may already have reached the service. A random install ID and network address are used for rate limiting.</p>
+      <h2>Voice</h2>
+      <p>Microphone access is optional. Whisper sends a recording of up to two minutes through our server to Groq after you stop. Voice drafts and recordings awaiting retry are kept in memory until you leave the screen or discard them. Saved tasks and other plan details can include your words. Phone speech recognition uses the speech provider on your phone, which may use the internet and has its own privacy terms. You can type instead.</p>
 
-      <h2>Microphone</h2>
-      <p>If you use voice capture, ActNote asks for microphone permission and listens only between your tap to start and your tap to stop (at most two minutes).</p>
-      <p><strong>Whisper voice recognition (the default).</strong> The recording is sent over an encrypted connection, through the developer's server, to Groq, Inc., whose Whisper model turns it into text that is added to your brain dump. The recording and the text are processed only to do this and are not stored: the developer's server keeps neither and logs clip length, response status and elapsed time. Groq processes the audio under its own privacy policy (linked above). Voice capture is optional. You can type instead. Voice drafts stay in memory while you edit. Generated tasks and other plan details can include your words and are saved on this device.</p>
-      <p><strong>On-device voice recognition.</strong> If you choose On-device in Settings, or when you are offline, AI is off or Whisper is unavailable, ActNote uses your device's own speech-recognition service instead and does not send the audio anywhere itself. Your device's speech service (for example, Google's) may process audio under its own terms.</p>
+      <h2>Backups, reminders and deletion</h2>
+      <p>Android may back up app data to your Google account or transfer it to a new device. Settings lets you export an unencrypted JSON file to a location you choose. Keep it private. Delete all data clears local app data. Uninstalling removes local app storage. Manage external backups and exported files separately.</p>
+      <p>Reminders are scheduled locally without task text. You can disable reminders in Settings and revoke microphone or notification access in Android settings.</p>
 
-      <h2>Backups</h2>
-      <p>If Android backup is turned on for your Google account, Android may include ActNote's data in that backup so it can be restored on a new phone. That backup is stored by Google under your account, not by the developer. An AI key you enter in Settings is never included.</p>
-
-      <h2>Notifications</h2>
-      <p>Reminders are scheduled locally on your device. No notification data is sent to a server.</p>
-
-      <h2>Your choices</h2>
-      <ul>
-        <li>Export a copy of your data: Settings › Export backup.</li>
-        <li>Delete everything: Settings › Delete all data. Uninstalling the app also removes all data.</li>
-        <li>Turn off reminders or revoke microphone and notification permissions at any time in the app or in Android settings.</li>
-      </ul>
+      <h2>Problem reports</h2>
+      <p>Reporting a suggestion opens your email app with a blank message. No task content is attached automatically. If you send the email, we receive your address and the details you choose to provide so we can handle the report.</p>
 
       <h2>Children</h2>
       <p>ActNote is not directed at children under 13 and does not knowingly collect information from them.</p>

@@ -1,6 +1,6 @@
 # Publishing ActNote on Google Play
 
-Everything to upload is built and checked. This is the click-by-click part only you can do.
+Before submission, review the Worker and privacy changes, deploy them separately when authorised, then run `npm run test:live` against production. Require 20 genuine AI passes. Verify the public privacy page matches the release, confirm provider retention, and test the APK on a phone. Build a fresh signed bundle only after approval. Verify versionCode against every previous upload.
 
 ## What's ready
 
@@ -18,7 +18,7 @@ Everything to upload is built and checked. This is the click-by-click part only 
 
 ## Keep these safe (you can't publish updates without them)
 
-- `android/actnote-upload.jks` and `android/keystore.properties`: copy both to two places (USB drive + Google Drive).
+- `android/actnote-upload.jks` and `android/keystore.properties`: keep encrypted backups with restricted access. The properties file contains credentials.
 - The upload key password: in your password manager.
 - Upload key SHA-256 (printed by `npm run release`): `CD:34:A6:52:A7:D8:F5:56:EA:A9:3D:CB:81:80:AE:01:81:C7:B0:86:D6:86:91:96:C5:83:15:FF:E2:74:93:16`
 
@@ -37,7 +37,7 @@ Answer each section from `store/data-safety.md`:
 - Privacy policy → `https://actnote-ai.actnote.workers.dev/privacy`
 - Ads → No
 - App access → All functionality available without special access
-- Content rating → fill the questionnaire (no violence, no user-to-user chat, no purchases) → Everyone
+- Content rating → fill the questionnaire (no violence, no user-to-user chat, no purchases) → use the assigned IARC rating
 - Target audience → 13 and over
 - Data safety → exactly as in `store/data-safety.md`
 - Government / financial / health / news → No
@@ -55,7 +55,7 @@ Answer each section from `store/data-safety.md`:
 
 ## 6. Production
 
-**Production → Create new release** → add the same bundle from the library → roll out to 20% → after a couple of days without problems, 100%.
+**Production → Create new release** → select the tested bundle. First publication has no percentage rollout. Check [Google’s staged rollout guidance](https://support.google.com/googleplay/android-developer/answer/6346149?hl=en) for updates.
 
 ## Every later update
 
@@ -68,8 +68,13 @@ Prompt-only fixes don't need a store update: change `src/ai/prompts.ts`, then `n
 ## Test on a real phone first
 
 Still to check by hand (not yet done on a device):
-- [ ] Voice: speak two sentences with a pause, plus one in Hinglish; both should appear in the box.
+- [ ] Voice: speak two English sentences with a pause. Check the transcript, offline fallback and retry.
 - [ ] Night reminder: set it 2–3 minutes ahead, lock the phone, check it arrives and opens ActNote.
 - [ ] Morning: after a night dump with the lock on, the morning notification says you told yourself something important, without revealing the task.
 
-Already checked on a real phone (OPPO, Android 17): AI planning through the server, drag between priorities (handle and long-press), tick, back button, mic permission prompt, notifications permission prompt, data surviving an app update, dialogs readable.
+- [ ] Check Android document export, cancellation, restore and deletion after restart.
+- [ ] Check all private reminder channels after an upgrade, including notification taps and reboot.
+- [ ] Check large text, TalkBack, smaller phones, tablet resizing and midnight rollover.
+- [ ] Check that reporting opens an empty email with only the support recipient.
+
+Prior build only, checked on a real phone (OPPO, Android 17): AI planning through the server, drag between priorities (handle and long-press), tick, back button, mic permission prompt, notifications permission prompt, data surviving an app update, dialogs readable.

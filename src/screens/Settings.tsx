@@ -48,19 +48,20 @@ export function PrivacyText() {
   return (
     <div className="flex flex-col gap-3 text-[13.5px] leading-relaxed text-dim">
       <p>
-        <b className="text-ink">Your notes stay on your device.</b> Tasks, typed notes, streaks and settings are stored only in this app’s private storage. ActNote has no accounts and no analytics, and we never see your data. If Android backup is on, Android may include it in your own Google backup.
+        <b className="text-ink">Local storage.</b> Your notes, tasks, history and settings are saved on your phone. Android may back up or transfer app data. Keep exported files private.
       </p>
       <p>
-        <b className="text-ink">AI planning.</b> When AI is enabled, your dump, unordered focus areas, calendar, unfinished tasks and recent planning totals are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of pushed task names, counts and estimated minutes for the coach line on Progress. Our server keeps no copy. If AI is off or unreachable, planning happens entirely on your device.
+        <b className="text-ink">Optional AI.</b> Generate sends your notes, focus areas, dates, unfinished tasks and planning totals through our server to Groq. Smart Trim sends open tasks. Progress can send postponed task names, estimates, counts and streaks for daily coaching. A random installation ID and network address limit requests. Failed requests may already have reached Groq.
       </p>
       <p>
-        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: ActNote keeps no recording or raw transcript. Voice drafts disappear when you leave. Generated tasks and plan details are saved on this phone. When you’re offline, AI is off, or you choose Phone speech in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
+        <b className="text-ink">Voice.</b> Whisper sends a clip to Groq through our server after you stop recording. Raw voice drafts and retry clips stay in memory. Saved tasks may include your words. Phone speech recognition may use the internet under your provider’s own terms.
       </p>
+      <p>Our server never stores or logs your notes or audio. Read <a className="underline" href={env.providerPolicy} target="_blank" rel="noreferrer">Groq’s data handling and retention policy</a>.</p>
       <p>
         <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
       </p>
       <p>
-        <b className="text-ink">Your control.</b> Export a copy or delete everything at any time from Settings › Your data. Uninstalling the app removes all data.
+        <b className="text-ink">Your control.</b> Export a copy or delete everything at any time from Settings › Your data. Manage external backups and exported files separately.
       </p>
       {(env.contactEmail || env.privacyUrl) && (
         <p>
@@ -187,7 +188,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           <Row
             icon="sparkle"
             label="Voice recognition"
-            sub={s.voiceEngine === 'whisper' ? 'Whisper: English dictation. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'Phone speech: your phone’s own speech service, words appear as you talk. Offline support depends on your phone.'}
+            sub={s.voiceEngine === 'whisper' ? 'Whisper: English dictation. Tap to record, tap to stop; your clip is sent to Groq to be written down, with an option to retry failed uploads. Needs internet.' : 'Phone speech: your phone’s own speech service, words appear as you talk. Offline support depends on your phone.'}
             below={<Segmented options={[{ value: 'whisper', label: 'Whisper' }, { value: 'device', label: 'Phone speech' }]} value={s.voiceEngine} onChange={(v) => set({ voiceEngine: v })} />}
           />
         </Group>
@@ -283,7 +284,11 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       {sheet === 'import' && (
         <Sheet onClose={() => setSheet(null)} title="Restore from backup">
           <p className="mb-3 text-[13.5px] leading-relaxed text-dim">Choose a backup file or paste its contents. This replaces everything currently in the app.</p>
-          <input type="file" accept="application/json,.json,text/plain" aria-label="Backup file" onChange={async (e) => setImportText((await e.target.files?.[0]?.text()) ?? '')} className="mb-3 block w-full text-[13px] text-dim file:mr-3 file:rounded-xl file:border-0 file:bg-surface-alt file:px-3.5 file:py-2 file:font-semibold file:text-ink" />
+          <input type="file" accept="application/json,.json,text/plain" aria-label="Backup file" onChange={async (e) => {
+            setImportText('')
+            try { setImportText((await e.target.files?.[0]?.text()) ?? '') }
+            catch { toast('Could not read this backup file.', 'error') }
+          }} className="mb-3 block w-full text-[13px] text-dim file:mr-3 file:rounded-xl file:border-0 file:bg-surface-alt file:px-3.5 file:py-2 file:font-semibold file:text-ink" />
           <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={4} placeholder="…or paste backup text here" aria-label="Backup text" className="mb-4 w-full resize-none rounded-2xl border border-line bg-surface-alt p-3.5 text-[13px] text-ink outline-none focus:border-accent" />
           <Btn full size="lg" disabled={!importText.trim()} onClick={doImport}>
             Restore

@@ -32,19 +32,20 @@ HOW IT WORKS
 
 WHY IT'S DIFFERENT
 • It plans to what you really get done. Once you have a few days of history, ActNote compares tomorrow's plan with what you usually finish, and tells you honestly when it's too much.
-• It speaks your language. Write in English or Hinglish, and your plan comes back the same way.
+• Write or dictate in English. ActNote extracts the facts and ranks tasks on your phone.
+• Smart Trim suggests shorter sessions without removing tasks. Undo it from Today.
 • Days are for doing. An optional daytime lock keeps you from re-planning all morning. You can still add tasks by hand or park a thought for tonight.
 • A one-line coach on Progress spots your pattern, like the task you keep pushing, and says what to change tomorrow.
 
 KEEPS YOU GOING
 • Streak, this week's progress, and a 12-week heatmap
 • Night reminder, morning message and an optional midday nudge
-• Unfinished tasks offered back to you the next day, never lost
+• Unfinished tasks offered back to you the next day
 
 PRIVATE BY DESIGN
 • No account, no ads, no analytics.
-• Your tasks and history stay on your phone.
-• When you press Generate, your note is sent to our AI service to make the plan and is not stored. You can turn AI off in Settings and plan entirely on your phone.
+• Your history is saved locally. Android backup may apply.
+• Optional AI sends planning details and voice clips through our server to Groq. Our server keeps no copy of your notes or recordings. You can switch AI off and type to plan locally.
 • Export a backup or delete everything at any time.
 
 Say it tonight. Do it tomorrow.
@@ -53,7 +54,7 @@ Say it tonight. Do it tomorrow.
 ## What's new (release notes for 1.0.0, 500 characters max)
 
 ```
-First release of ActNote: night brain dump by voice or text, AI planning in English or Hinglish, a sealed morning message, High/Medium/Low priorities with drag to reorder, streaks and a progress heatmap.
+First release of ActNote: night brain dump by voice or text, AI planning in English, a sealed morning message, High/Medium/Low priorities with drag to reorder, streaks and a progress heatmap.
 ```
 
 ## Graphics

@@ -5,7 +5,7 @@
 //   npm run dev                  (in one terminal)
 //   npm run store:screenshots    (in another)  → store/screenshots/*.png
 //
-// The "ready" shot makes one real AI call through your server.
+// Show local planning on the ready screen to demonstrate the offline option.
 
 const { spawn } = require('child_process')
 const fs = require('fs')
@@ -53,7 +53,7 @@ function history() {
   return days
 }
 
-const base = (overrides) => ({ version: 2, parked: [], draft: '', freezes: 1, frozenDates: [], lastFreezeAwardStreak: 35, badges: {}, onboarded: true, ...overrides, settings: { captureOpensAt: '18:00', daytimeLock: true, reminderOn: true, reminderTime: '21:30', morningOn: true, morningTime: '07:30', middayNudge: true, inputMode: 'Voice', theme: 'dark', aiEnabled: true, ...(overrides.settings || {}) } })
+const base = (overrides) => ({ version: 2, parked: [], draft: '', freezes: 1, frozenDates: [], lastFreezeAwardStreak: 35, badges: {}, onboarded: true, ...overrides, settings: { profileAsked: true, captureOpensAt: '18:00', daytimeLock: true, reminderOn: true, reminderTime: '21:30', morningOn: true, morningTime: '07:30', middayNudge: true, inputMode: 'Voice', theme: 'dark', aiEnabled: true, ...(overrides.settings || {}) } })
 
 /** Timestamp for HH:MM yesterday evening, as the app's own clock sees it. */
 const lastNight = (h, m) => Date.now() + clockAt(h, m, -1)
@@ -66,7 +66,7 @@ const todayPlan = () => {
     task('Go to the gym', 'medium', 60, false, { when: 'evening' }),
     task('Read a few pages of the new book', 'low', 20),
   ]
-  return { date: key(0), tasks, headline: 'Form first, then gym', thought: 'tomorrow i HAVE to submit the internship form before 5, call mom in the morning, lab report outline, gym in the evening, maybe read a bit. stressed about results', quote: 'i HAVE to submit the internship form before 5', oneThingId: tasks[0].id, plannedAt: lastNight(22, 47), capturedAt: lastNight(22, 47), focusMinutes: 0, letGo: ['Results come out whether you worry tonight or not. The form tomorrow is the part you control.'], noteToSelf: 'You got this. Form first, coffee second.' }
+  return { date: key(0), tasks, carryResolved:true, headline: 'Form first, then gym', thought: 'tomorrow i HAVE to submit the internship form before 5, call mom in the morning, lab report outline, gym in the evening, maybe read a bit. stressed about results', quote: 'i HAVE to submit the internship form before 5', oneThingId: tasks[0].id, plannedAt: lastNight(22, 47), capturedAt: lastNight(22, 47), focusMinutes: 0, letGo: ['Results come out whether you worry tonight or not. The form tomorrow is the part you control.'], noteToSelf: 'You got this. Form first, coffee second.' }
 }
 
 const SHOTS = [
@@ -90,7 +90,7 @@ const SHOTS = [
   {
     name: '04-plan-ready',
     clock: clockAt(22, 12),
-    state: () => base({ days: { ...history(), [key(0)]: { ...todayPlan(), openedAt: Date.now() - 3e7 } }, draft: 'submit the scholarship essay by friday, text Arjun about the trip, dentist thursday 4pm, gym in the evening. kinda anxious about the presentation' }),
+    state: () => base({ settings:{aiEnabled:false},days: {[key(0)]: { ...todayPlan(), openedAt: Date.now() - 3e7 } }, draft:'Submit the scholarship essay due tomorrow, call Arjun, gym' }),
     act: `[...document.querySelectorAll('nav button')].find((b) => b.innerText.includes('Night')).click(); await wait(800)
       ;[...document.querySelectorAll('button')].find((b) => b.innerText.includes('Generate')).click()
       for (let i = 0; i < 80 && !document.querySelector('[role=dialog]'); i++) await wait(500)
