@@ -1,13 +1,13 @@
 import { report, safeCode } from './diagnostics'
-import { getAIMode, getApiKey, getInstallId, getProxyUrl } from '../config/aiConfig'
+import { getAIMode, getInstallId, getProxyUrl } from '../config/aiConfig'
 import { env } from '../config/env'
-import { parseDuration, uid, type Priority, type Task } from '../lib/store'
+import { parseDuration, uid, type Task } from '../lib/store'
 import { fromKey } from '../lib/dates'
 import { planDay, signalsFromModel, signalsFromText, standalonePriority, type DayOptions, type DayPlan, type Signals } from '../lib/priority'
 import type { PriorityProfile } from '../lib/profile'
 import { learnedValue, type Learning } from '../lib/priorityLearning'
-import { AIError, chatJSON } from '../ai/groq'
-import { buildMessages, TASK_OPTIONS, validPlan } from '../ai/prompts'
+import { AIError } from '../ai/groq'
+import { validPlan } from '../ai/prompts'
 import type { AIInputs, AITask, CoachDay, PlanContext } from '../ai/types'
 
 export type { CoachDay }
@@ -30,13 +30,7 @@ export interface Mission {
 
 // ─── Transport ────────────────────────────────────────────────────────────────
 //
-// Release builds talk to your own AI server, which holds the key, the prompts and
-// the model list. Test builds (and users who paste their own key) call Groq
-// directly with the same shared prompts. See src/config/aiConfig.ts.
-
-/** Models that just failed are tried last for a short while (direct-key mode only). */
-const cooling = new Map<string, number>()
-let lastModel = env.aiModels[0]
+let lastModel = 'AI planner'
 
 async function fetchWithTimeout(url: string, init: RequestInit) {
   const controller = new AbortController()
@@ -58,8 +52,7 @@ async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<an
   const mode = getAIMode()
   if (mode === 'local') throw new AIError('AI is off.', 'NO_AI')
 
-  if (mode === 'proxy') {
-    const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
+  const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Install-Id': getInstallId() },
       body: JSON.stringify({ input }),
@@ -67,21 +60,7 @@ async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<an
     if (!res.ok) throw new AIError('AI unavailable.', safeCode(body?.error?.code ?? `HTTP_${res.status}`), res.status)
     if (!body?.result) throw new AIError('Invalid response.', 'BAD_RESPONSE', res.status)
     if (typeof body?.model === 'string') lastModel = body.model
-    return body?.result
-  }
-
-  const { data, model } = await chatJSON({
-    endpoint: env.groqEndpoint,
-    apiKey: getApiKey(),
-    models: env.aiModels,
-    messages: buildMessages(task, input),
-    timeoutMs: env.aiTimeoutMs,
-    validResult: task === 'plan' ? validPlan : undefined,
-    cooling,
-    ...TASK_OPTIONS[task],
-  })
-  lastModel = model
-  return data
+    return body.result
 }
 
 // ─── Coach ────────────────────────────────────────────────────────────────────
@@ -106,11 +85,10 @@ function cleanText(value: unknown, max: number): string | undefined {
 function toTask(raw: any, source: Task['source'] = 'ai'): Task | null {
   const text = cleanText(raw?.text, 140)
   if (!text) return null
-  const priority: Priority = ['high', 'medium', 'low'].includes(raw?.priority) ? raw.priority : 'medium'
   return {
     id: uid(),
     text,
-    priority,
+    priority: 'medium',
     minutes: parseDuration(raw?.minutes ?? raw?.duration),
     done: false,
     source,
@@ -131,15 +109,11 @@ function tidyWhen(value: unknown): string | undefined {
 
 export async function testConnection(): Promise<{ ok: boolean; message: string }> {
   const mode = getAIMode()
-  if (mode === 'local') return { ok: false, message: getApiKey() || getProxyUrl() ? 'AI is turned off · planning on this phone' : 'On-device planner (no AI set up)' }
+  if (mode === 'local') return { ok: false, message: getProxyUrl() ? 'AI is turned off · planning on this phone' : 'On-device planner (no AI set up)' }
   try {
-    if (mode === 'proxy') {
       const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/health`, { method: 'GET' })
       if (!res.ok || !body?.ok) throw new AIError('The AI server is not responding.', 'HEALTH')
       lastModel = body.model || lastModel
-    } else {
-      await callAI('coach', { days: [{ day: 'Mon', planned: 1, done: 1, highPlanned: 1, highDone: 1, minutesPlanned: 10, minutesDone: 10, pushed: [] }], streak: 1 })
-    }
     return { ok: true, message: `Connected · ${lastModel.split('/').pop()}` }
   } catch (e: any) {
     return { ok: false, message: e?.message || 'Could not reach the AI' }
@@ -524,7 +498,7 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
     const code = e instanceof AIError ? safeCode(e.code) : 'UNKNOWN'
     report('plan', code, e instanceof AIError ? e.status : 0)
     const reason: Record<string,string> = {
-      INCOMPLETE: 'Some actions were missing', BAD_PLAN: 'Incomplete AI plan', NETWORK: 'Connection failed', TIMEOUT: 'AI timed out', RATE_LIMIT: 'AI busy',
+      INCOMPLETE: 'Some actions were missing', NETWORK: 'Connection failed', TIMEOUT: 'AI timed out', RATE_LIMIT: 'AI busy',
       IP_LIMIT: 'Network request limit', TOO_LARGE: 'Dump too long for AI',
       BAD_PLAN: 'Incomplete AI response', BAD_JSON: 'Unreadable AI response',
     }

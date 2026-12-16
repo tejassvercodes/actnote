@@ -1,3 +1,4 @@
+import { boundedBody } from './body'
 // ActNote's AI server: a Cloudflare Worker that keeps the Groq key off phones.
 //
 //   POST /v1/plan    brain dump → plan        body: { input: { thought, ctx } }
@@ -75,8 +76,9 @@ async function handleAI(task: AITask, request: Request, env: Env, cors: Record<s
     return reject(429, byIp?.success === false ? 'IP_LIMIT' : 'RATE_LIMIT', 'Too many requests. Try again in a minute.')
   }
 
-  const raw = await request.text()
-  if (new TextEncoder().encode(raw).byteLength > Number(env.MAX_BODY_BYTES)) return reject(413, 'TOO_LARGE', 'Request too large.')
+  const bounded = await boundedBody(request, Number(env.MAX_BODY_BYTES))
+  if (!bounded) return reject(413, 'TOO_LARGE', 'Request too large.')
+  const raw = await bounded.text()
   let body: any
   try {
     body = JSON.parse(raw)

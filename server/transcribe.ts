@@ -1,3 +1,4 @@
+import { boundedBody } from './body'
 // POST /v1/transcribe: a push-to-talk clip in, the words out.
 //
 // The app records a short clip (webm/opus) and sends it here as multipart form data:
@@ -129,7 +130,9 @@ export async function handleTranscribe(request: Request, env: TranscribeEnv, jso
 
   let form: FormData
   try {
-    form = await request.formData()
+    const bounded = await boundedBody(request,maxBytes + 64_000)
+    if (!bounded) return fail(413,'TOO_LARGE','That recording is too large.')
+    form = await bounded.formData()
   } catch {
     return fail(400, 'BAD_FORM', 'Send the recording as form data.')
   }

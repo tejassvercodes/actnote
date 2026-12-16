@@ -22,7 +22,7 @@ async function main() {
 
   // ── Settings for the release ──
   if (env.VITE_GROQ_API_KEY?.trim()) {
-    fail('VITE_GROQ_API_KEY is set. Anyone can pull a key out of a published app.\n    Remove it from .env.local / .env.production (test builds can keep using it via `npm run android:apk`).')
+    fail('VITE_GROQ_API_KEY is set. Anyone can pull a key out of a published app.\n    Remove it from .env.local / .env.production.')
   }
   const aiUrl = env.VITE_AI_URL?.trim() || ''
   if (!aiUrl) fail('VITE_AI_URL is not set. Without your AI server the store app plans on-device only.\n    Put the Worker URL in .env.production (see .env.example).')

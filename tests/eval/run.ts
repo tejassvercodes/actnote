@@ -37,6 +37,7 @@ export async function runEval(ids?: number[], gapMs = 7000) {
       id: sc.id,
       ok: fails.length === 0,
       ai: m.usedAI,
+      fallback: m.fallbackReason,
       fails,
     })
     await wait(gapMs)

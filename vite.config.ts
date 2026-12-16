@@ -10,8 +10,11 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'packag
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, import.meta.dirname, 'VITE_')
 
+  if (Object.entries(env).some(([name,value]) => value && (/KEY|TOKEN|SECRET|PASSWORD/i.test(name) || /gsk_[a-zA-Z0-9]+/.test(value)))) {
+    throw new Error('Client configuration must never contain credentials. Use Worker secrets.')
+  }
   return {
-    envPrefix: ['VITE_'],
+    envPrefix: ['VITE_AI_URL','VITE_AI_TIMEOUT_MS','VITE_VOICE_TIMEOUT_MS','VITE_RECORDER_STOP_MS','VITE_CONTACT_EMAIL','VITE_PRIVACY_URL'],
     // The version shown in Settings; android/app/build.gradle reads the same package.json.
     define: { __PHONE_DEBUG__: JSON.stringify(process.env.npm_lifecycle_event === 'android:apk' || mode === 'development'), __APP_VERSION__: JSON.stringify(pkg.version) },
     build: {

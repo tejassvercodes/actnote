@@ -1,7 +1,7 @@
 import { phoneDebug, lastCall } from '../services/diagnostics'
 import { useEffect, useState, type ReactNode } from 'react'
 import { actions, toast, type AppState, type Settings } from '../lib/store'
-import { getAIMode, getUserKey, setUserKey } from '../config/aiConfig'
+import { getAIMode } from '../config/aiConfig'
 import { env } from '../config/env'
 import { testConnection } from '../services/groqService'
 import { isNative, notificationsAllowed, requestNotifications } from '../lib/native'
@@ -87,10 +87,9 @@ export default function SettingsScreen({ state }: { state: AppState }) {
     .map((x) => `${AREA_LABEL[x.area].label} ${x.v > 0 ? '↑' : '↓'}`)
   const set = (patch: Partial<Settings>) => actions.updateSettings(patch)
 
-  const [sheet, setSheet] = useState<null | 'ai' | 'privacy' | 'import' | 'reset' | 'delete' | 'priorities'>(null)
+  const [sheet, setSheet] = useState<null | 'privacy' | 'import' | 'reset' | 'delete' | 'priorities'>(null)
   const [aiStatus, setAiStatus] = useState<{ ok: boolean; message: string } | null>(null)
   const [testing, setTesting] = useState(false)
-  const [keyInput, setKeyInput] = useState(getUserKey)
   const [importText, setImportText] = useState('')
   const [notifOk, setNotifOk] = useState<boolean | null>(null)
 
@@ -230,12 +229,6 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           <Row icon="bolt" label="AI planner" sub={testing ? 'Checking…' : aiStatus?.message}>
             <div className="flex items-center gap-2">
               <span className={`h-2.5 w-2.5 rounded-full ${testing ? 'bg-dim' : aiStatus?.ok ? 'bg-good' : mode === 'local' ? 'bg-p-medium' : 'bg-bad'}`} />
-              {/* Store builds use your AI server; only builds without one offer a personal key. */}
-              {!env.aiUrl && s.aiEnabled && (
-                <Btn size="sm" variant="ghost" onClick={() => setSheet('ai')}>
-                  {getUserKey() ? 'Change key' : 'Add key'}
-                </Btn>
-              )}
             </div>
           </Row>
         </Group>
@@ -263,24 +256,6 @@ export default function SettingsScreen({ state }: { state: AppState }) {
 
         <p className="mt-6 text-center text-[12px] text-dim">ActNote v{env.appVersion}</p>
       </div>
-
-      {sheet === 'ai' && (
-        <Sheet onClose={() => setSheet(null)} title="AI planner key">
-          <p className="mb-4 text-[13.5px] leading-relaxed text-dim">ActNote plans with Groq’s AI. Paste your own free API key from console.groq.com. It’s stored only on this device. Without a key, ActNote plans on your device instead.</p>
-          <input type="password" autoComplete="off" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="gsk_…" aria-label="Groq API key" className="mb-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3.5 text-[15px] text-ink outline-none focus:border-accent" />
-          <Btn
-            full
-            size="lg"
-            onClick={async () => {
-              setUserKey(keyInput)
-              setSheet(null)
-              await runTest()
-            }}
-          >
-            {keyInput.trim() ? 'Save key' : 'Remove key'}
-          </Btn>
-        </Sheet>
-      )}
 
       {sheet === 'priorities' && (
         <div data-theme="night" className="night-sky anim-fade absolute inset-0 z-50 flex flex-col px-7" style={{ paddingTop: 'calc(2rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
@@ -337,7 +312,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
 
       {sheet === 'delete' && (
         <Sheet onClose={() => setSheet(null)} title="Delete all data?">
-          <p className="mb-5 text-[14px] leading-relaxed text-dim">Everything is erased from this device — notes, tasks, progress, settings and your AI key. It can’t be undone.</p>
+          <p className="mb-5 text-[14px] leading-relaxed text-dim">Everything is erased from this device — notes, tasks, progress, and settings. It can’t be undone.</p>
           <Btn
             full
             size="lg"
