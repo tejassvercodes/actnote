@@ -251,13 +251,15 @@ const DEFAULT_PLAN_MINUTES = 120
  */
 function dayBudget(ctx: PlanContext, profile?: PriorityProfile): number {
   const planned = profile ? profile.dailyHours * 60 : DEFAULT_PLAN_MINUTES
+  // Their own words first; real pace takes over slowly (5% per active day, at most 70%,
+  // after a week), and stays between half and 1.25× what they said.
   let usual = planned
-  if (ctx.capacity && ctx.capacity.days >= 3) {
-    const weight = Math.min(0.75, ctx.capacity.days / 14)
-    const real = Math.min(1.25 * planned, 1.15 * ctx.capacity.minutesDone)
+  if (ctx.capacity && ctx.capacity.days >= 7) {
+    const weight = Math.min(0.7, 0.05 * ctx.capacity.days)
+    const real = Math.min(1.25 * planned, Math.max(0.5 * planned, ctx.capacity.minutesDone))
     usual = Math.round((1 - weight) * planned + weight * real)
   }
-  usual = Math.max(30, usual)
+  usual = Math.max(30, Math.round(0.5 * planned), usual)
   return ctx.isToday && ctx.minutesLeftToday !== undefined ? Math.min(usual, ctx.minutesLeftToday) : usual
 }
 
@@ -267,7 +269,7 @@ function realityCheck(plan: DayPlan, ctx: PlanContext, profile?: PriorityProfile
   const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.round((m / 60) * 10) / 10} h`)
   // Say which limit applied: the clock, their history, or what they told us.
   const clockLimited = ctx.isToday && ctx.minutesLeftToday === budget
-  const available = clockLimited ? `only about ${fmt(budget)} of today is left` : ctx.capacity && ctx.capacity.days >= 3 ? `you usually manage about ${fmt(budget)}` : profile ? `you said you can plan about ${fmt(budget)}` : `a realistic day holds about ${fmt(budget)}`
+  const available = clockLimited ? `only about ${fmt(budget)} of today is left` : ctx.capacity && ctx.capacity.days >= 7 ? `you usually manage about ${fmt(budget)}` : profile ? `you said you can plan about ${fmt(budget)}` : `a realistic day holds about ${fmt(budget)}`
   if (plan.protectedMinutes > budget) return `Your High tasks and appointments alone are ${fmt(plan.protectedMinutes)}, and ${available}. Start with the one thing.`
   if (!plan.demoted) return undefined
   return `That’s about ${fmt(plan.total)} of work, and ${available}. I’ve moved ${plan.demoted} task${plan.demoted === 1 ? '' : 's'} to Low so the important ones come first.`

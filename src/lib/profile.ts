@@ -6,7 +6,8 @@
 export type LifeArea = 'study' | 'work' | 'business' | 'health' | 'family' | 'social' | 'money' | 'learning' | 'creative' | 'home'
 export type Regret = 'deadlines' | 'people' | 'goals' | 'health'
 export type DayStyle = 'hardest' | 'quick' | 'due'
-export type PlanHours = 1 | 2 | 4 | 6
+/** Flexible hours a day, outside appointments, classes, work shifts and chores. */
+export type PlanHours = 1 | 2 | 3 | 5
 
 export interface PriorityProfile {
   /** 1–3 areas, most important first. */
@@ -51,39 +52,39 @@ export interface Question<T extends string | number> {
 
 export const QUESTIONS = {
   focus: {
-    title: 'What matters most to you this month?',
-    hint: 'Pick up to 3, most important first. Tasks in these areas move up your list.',
+    title: 'Which areas need your focus this month?',
+    hint: 'Pick up to 3, most important first. They nudge your list; deadlines still come first.',
     pickUpTo: 3,
     choices: LIFE_AREAS.map((a) => ({ value: a, ...AREA_LABEL[a] })),
   } as Question<LifeArea>,
   regrets: {
-    title: 'What would you most regret missing?',
-    hint: 'Pick 1 or 2, biggest first. ActNote protects these when your day is too full.',
+    title: 'On a chaotic week, what hurts most to drop?',
+    hint: 'Pick 1 or 2, biggest first. ActNote guards these when nothing else does.',
     pickUpTo: 2,
     choices: [
-      { value: 'deadlines', emoji: '⏰', label: 'A deadline' },
-      { value: 'people', emoji: '🤝', label: 'A promise to someone' },
-      { value: 'goals', emoji: '🎯', label: 'Progress on a goal' },
-      { value: 'health', emoji: '🌿', label: 'Self-care' },
+      { value: 'deadlines', emoji: '⏰', label: 'Missing a deadline' },
+      { value: 'people', emoji: '🤝', label: 'Letting someone down' },
+      { value: 'goals', emoji: '🎯', label: 'My long-term goals' },
+      { value: 'health', emoji: '🌿', label: 'My health and rest' },
     ],
   } as Question<Regret>,
   dayStyle: {
-    title: 'When two tasks matter about as much, which do you do first?',
-    hint: 'Sets the order inside each section, and which task leads your day.',
+    title: 'Tomorrow morning, how do you like to start?',
+    hint: 'When two tasks matter about as much, this decides which leads your day.',
     choices: [
-      { value: 'hardest', emoji: '🐸', label: 'The one with bigger impact' },
-      { value: 'quick', emoji: '⚡', label: 'The shorter one' },
-      { value: 'due', emoji: '📅', label: 'The one due sooner' },
+      { value: 'hardest', emoji: '🐸', label: 'The biggest thing first' },
+      { value: 'quick', emoji: '⚡', label: 'A quick win first' },
+      { value: 'due', emoji: '📅', label: "Whatever's due soonest" },
     ],
   } as Question<DayStyle>,
   dailyHours: {
-    title: 'How much time can you usually plan in a day, appointments included?',
-    hint: 'ActNote keeps your plan to what fits, and learns your real pace as you go.',
+    title: 'Outside classes, work hours, appointments and chores, how much time do you have for tasks?',
+    hint: 'ActNote leaves room for surprises, and learns your real pace as you go.',
     choices: [
       { value: 1, emoji: '🌙', label: 'About 1 hour' },
       { value: 2, emoji: '🌤️', label: 'About 2 hours' },
-      { value: 4, emoji: '☀️', label: 'About 4 hours' },
-      { value: 6, emoji: '🔥', label: '6 hours or more' },
+      { value: 3, emoji: '☀️', label: 'About 3 hours' },
+      { value: 5, emoji: '🔥', label: '5 hours or more' },
     ],
   } as Question<PlanHours>,
 }
@@ -105,7 +106,9 @@ export function sanitizeProfile(raw: any): PriorityProfile | undefined {
   const focus = uniqueOf<LifeArea>(raw.focus, LIFE_AREAS, 3)
   const regrets = Array.isArray(raw.regrets) ? uniqueOf<Regret>(raw.regrets, REGRETS, 2) : uniqueOf<Regret>([raw.hurts], REGRETS, 1)
   const dayStyle = oneOf(raw.dayStyle, ['hardest', 'quick', 'due'] as const)
-  const dailyHours = oneOf(Number(raw.dailyHours), [1, 2, 4, 6] as const)
+  // v2 hours included appointments (1/2/4/6); v3 asks for flexible time only (1/2/3/5).
+  const hoursIn = Number(raw.dailyHours)
+  const dailyHours = oneOf(hoursIn === 4 ? 3 : hoursIn === 6 ? 5 : hoursIn, [1, 2, 3, 5] as const)
   if (!focus.length || !regrets.length || !dayStyle || !dailyHours) return undefined
   return { focus, regrets, dayStyle, dailyHours, updatedAt: Number(raw.updatedAt) || Date.now() }
 }

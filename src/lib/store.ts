@@ -4,7 +4,7 @@ import { addDays, logicalKey, now } from './dates'
 import { computeStreak, isActiveDay } from './insights'
 import { LIFE_AREAS, sanitizeProfile, type LifeArea, type PriorityProfile } from './profile'
 import { areaFromText } from './priority'
-import { recordMove, sanitizeLearning, type Learning } from './priorityLearning'
+import { learnedValue, moveDelta, recordMove, sanitizeLearning, type Learning } from './priorityLearning'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -26,8 +26,12 @@ export interface Task {
   focusMinutes?: number
   /** The area of life it belongs to; used to learn from the user's moves. */
   area?: LifeArea
-  /** A few words on why it is High ("Due today · Studies is your #1"). */
+  /** A few words on why it is High ("Due today · Studies is your #1"), or a nudge for a task moved again and again. */
   why?: string
+  /** Due within a day or high stakes when planned: moving it teaches nothing about preferences. */
+  firm?: boolean
+  /** The last deliberate move's effect on learning, so moving it straight back can undo it. */
+  lastMove?: { d: number; at: number }
 }
 
 export interface DayRecord {
@@ -194,7 +198,22 @@ const SECTION_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 }
 /** Moving a task to another section by hand: learn from its area, and say why it is now High. */
 function learnFromMove(d: AppState, t: Task, to: Priority) {
   const area = t.area ?? areaFromText(t.text)
-  if (area) d.learning = recordMove(d.learning, area, SECTION_RANK[to] < SECTION_RANK[t.priority] ? 1 : -1)
+  const from = SECTION_RANK[t.priority]
+  const dest = SECTION_RANK[to]
+  if (area && !t.firm) {
+    const now = Date.now()
+    const direction: 1 | -1 = dest < from ? 1 : -1
+    if (t.lastMove && Math.sign(t.lastMove.d) === -direction && now - t.lastMove.at < 24 * 60 * 60 * 1000) {
+      // Moved straight back: a correction, not a second opinion.
+      d.learning = recordMove(d.learning, area, -t.lastMove.d, now, true)
+      t.lastMove = undefined
+    } else {
+      const before = learnedValue(d.learning, area, now)
+      d.learning = recordMove(d.learning, area, moveDelta(direction, Math.abs(dest - from)), now)
+      const applied = learnedValue(d.learning, area, now) - before
+      t.lastMove = Math.abs(applied) > 0.001 ? { d: applied, at: now } : undefined
+    }
+  }
   t.why = to === 'high' ? 'You moved this to High' : undefined
 }
 
@@ -214,6 +233,8 @@ function sanitizeTask(raw: any): Task | null {
     focusMinutes: Number(raw.focusMinutes) || undefined,
     area: LIFE_AREAS.includes(raw.area) ? raw.area : undefined,
     why: typeof raw.why === 'string' && raw.why.trim() ? raw.why.trim().slice(0, 60) : undefined,
+    firm: raw.firm === true ? true : undefined,
+    lastMove: raw.lastMove && Number.isFinite(raw.lastMove.d) && Number.isFinite(raw.lastMove.at) ? { d: raw.lastMove.d, at: raw.lastMove.at } : undefined,
   }
 }
 

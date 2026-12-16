@@ -31,7 +31,7 @@ function TaskRow({ task, onToggle, onOpen, handle, landing }: { task: Task; onTo
           {task.carried > 0 && <span className="rounded-md bg-bad-soft px-1.5 py-0.5 font-semibold text-bad">pushed {task.carried}×</span>}
         </p>
         {/* Why it is High, in a few words. Shown only while it sits in High and isn't done. */}
-        {task.why && task.priority === 'high' && !task.done && !landing && <p className="mt-1 truncate text-[11.5px] font-medium text-p-high/90">{task.why}</p>}
+        {task.why && !task.done && !landing && (task.priority === 'high' || task.why.startsWith('Moved')) && <p className={`mt-1 truncate text-[11.5px] font-medium ${task.priority === 'high' ? 'text-p-high/90' : 'text-dim'}`}>{task.why}</p>}
       </button>
       {handle && (
         <button {...handle} className={`${handle.className} flex w-10 shrink-0 items-center justify-center text-dim`}>

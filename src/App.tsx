@@ -7,6 +7,7 @@ import { onBackButton, onNotificationTap, syncNotifications } from './lib/native
 import { Icon, Toasts, closeTopOverlay } from './components/ui'
 import { Onboarding, SealedMessage } from './components/Overlays'
 import { PriorityQuiz } from './components/PriorityQuiz'
+import { profileSummary } from './lib/profile'
 import NightScreen, { isNightLocked } from './screens/Night'
 import TodayScreen from './screens/Today'
 import ProgressScreen from './screens/Progress'
@@ -32,6 +33,8 @@ const TABS: { id: Screen; label: string; icon: string }[] = [
   { id: 'progress', label: 'Progress', icon: 'chart' },
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ]
+
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000
 
 export default function App() {
   const state = useAppState()
@@ -171,6 +174,14 @@ export default function App() {
           <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
             <p className="mb-4 text-[14px] leading-relaxed text-dim">New: ActNote can rank your tasks by what matters to you. Four quick taps.</p>
             <PriorityQuiz onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profileAsked: true })} skipLabel="Later" />
+          </div>
+        )}
+
+        {/* A fresh start each month: priorities change with exams, launches and festivals. */}
+        {state.onboarded && !showSeal && state.settings.profile && Date.now() - state.settings.profile.updatedAt > MONTH_MS && (
+          <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
+            <p className="mb-4 text-[14px] leading-relaxed text-dim">A new month. Still focusing on {profileSummary(state.settings.profile)}? Change anything, or keep your answers.</p>
+            <PriorityQuiz initial={state.settings.profile} onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profile: { ...state.settings.profile!, updatedAt: Date.now() } })} skipLabel="Keep them" />
           </div>
         )}
       </div>

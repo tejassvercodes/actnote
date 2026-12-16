@@ -6,7 +6,8 @@ export type { PlanContext }
 
 const CALENDAR_DAYS = 14
 /** Flexible work is planned up to this hour when planning the same day. */
-const DAY_ENDS_AT_HOUR = 22
+// Same-day plans stop here (research: 10 PM was too early for students and shift workers).
+const DAY_ENDS_AT_HOUR = 23
 
 /** Minutes from now until the end of the planning day (10 PM), never below zero. */
 function minutesLeft(time: Date): number {
@@ -30,8 +31,9 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
     }
   }
 
-  // Real throughput over the last two weeks of finished days.
-  const history = Object.values(state.days).filter((d) => d.date < capturedOn && d.date >= addDays(capturedOn, -14) && d.tasks.length > 0)
+  // Real throughput over the last four weeks, counting only days the app was really used
+  // (a skipped day says nothing about capacity).
+  const history = Object.values(state.days).filter((d) => d.date < capturedOn && d.date >= addDays(capturedOn, -28) && d.tasks.some((t) => t.done))
   let capacity: PlanContext['capacity'] = null
   if (history.length >= 3) {
     const planned = history.reduce((a, d) => a + d.tasks.length, 0)
@@ -41,7 +43,8 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
       days: history.length,
       tasksPlanned: Math.round((planned / history.length) * 10) / 10,
       tasksDone: Math.round((done / history.length) * 10) / 10,
-      minutesDone: Math.round(minutes / history.length),
+      // The median day, so one marathon or one bad day does not skew it.
+      minutesDone: median(history.map((d) => d.tasks.filter((t) => t.done).reduce((m, t) => m + t.minutes, 0))) || Math.round(minutes / history.length),
       completionRate: Math.round((done / planned) * 100),
     }
   }
@@ -58,4 +61,11 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
     person: state.settings.profile ? { focus: [...state.settings.profile.focus].sort() } : null,
     minutesLeftToday: targetDate === capturedOn ? minutesLeft(time) : undefined,
   }
+}
+
+function median(xs: number[]): number {
+  if (!xs.length) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2)
 }

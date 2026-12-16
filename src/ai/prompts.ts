@@ -67,7 +67,7 @@ TASK FIELDS
   Leave times out of the text; they belong in "when".
 - FACTS FOR PRIORITY. The app ranks tasks from these facts, so report them carefully rather than deciding importance yourself:
   - area: which part of their life it belongs to, one of "study", "work", "business", "health", "family", "social", "money", "learning", "creative", "home", or "" if unclear. Use CONTEXT AREAS only to understand an ambiguous word; never pick an area just because it is listed there.
-  - stakes: what skipping it would cost, judged on the consequence alone. Not on how much the person cares about that area, not on timing, emphasis or past pushes: the app adds all of those itself, so counting them here would count them twice.
+  - stakes: what skipping it would cost, judged on the consequence alone. Not on how much the person cares about that area, not on timing, emphasis or past pushes: the app adds all of those itself, so counting them here would count them twice. Missing it brings a fine, a late fee, a lost seat or a health risk (tax or bill due dates, exam or admission forms, fee deadlines, medicine refills) = high.
     "high"   a real consequence: money, a grade or exam, a job or opportunity, health, something legal or official, or letting down someone who depends on it.
     "medium" a personal goal or a small cost: the gym, calling family, an errand that only gets harder if it waits.
     "low"    nothing much happens if it waits a few days.
@@ -75,7 +75,7 @@ TASK FIELDS
   - others: true only when a person is waiting on it, depends on it, or was promised it ("she is waiting", "I promised"). A name alone, or "call X", is not enough.
   - stressed: true only if the user emphasised it: must, urgent, seriously, important, last date, capitals, "!!".
   - fixedTime: true only for a confirmed commitment at a set clock time (dentist at 11, class at 9). A "by 5 PM" deadline is not an appointment, and a tentative one ("maybe see the dentist") is optional, not fixed.
-  - optional: true for ideas and "maybe", "if I have time", "should probably start someday".
+  - optional: true for ideas and "maybe", "if I have time", "should probably start someday". Family and social duties the person has committed to (a ceremony, visiting an elder, a wedding task) are not optional.
   - priority: your own overall guess, "high" | "medium" | "low". The app uses it only if the facts above are missing.
 - minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
 - when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
