@@ -10,6 +10,7 @@
     "format": "oxfmt",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "test": "vitest run",
+    "test:live": "vite-node --mode production tests/eval/live.ts",
     "check:release": "node scripts/check-release.cjs",
     "server:dev": "wrangler dev --config server/wrangler.toml --port 8787",
     "server:login": "wrangler login",
