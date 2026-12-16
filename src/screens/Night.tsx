@@ -1,11 +1,11 @@
 import { report } from '../services/diagnostics'
 import { useEffect, useRef, useState } from 'react'
-import { actions, toast, type AppState, type DayRecord } from '../lib/store'
+import { actions, dataGeneration, getState, toast, type AppState, type DayRecord } from '../lib/store'
 import { DAY_START_HOUR, addDays, formatMinutes, formatTime, isCaptureOpen, logicalKey, minutesUntil, weekdayShort } from '../lib/dates'
 import { generateMission, type Mission } from '../services/groqService'
 import { buildPlanContext } from '../services/planContext'
 import { VoiceSession } from '../services/voiceService'
-import { ClipRecorder, MAX_CLIP_MS, WARN_CLIP_MS, WhisperError, canRecord, transcribe, whisperUnavailable } from '../services/whisperService'
+import { type Clip, ClipRecorder, MAX_CLIP_MS, WARN_CLIP_MS, WhisperError, canRecord, transcribe, whisperUnavailable } from '../services/whisperService'
 import { haptic } from '../lib/native'
 import { Btn, Dialog, Header, Icon, PRIORITY_META, StreakChip } from '../components/ui'
 import { sealTime } from '../components/Overlays'
@@ -97,8 +97,9 @@ function ParkedList({ parked }: { parked: string[] }) {
 // ─── Capture ──────────────────────────────────────────────────────────────────
 
 function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state: AppState; time: Date; merge: boolean; onCancelMerge: () => void; onGenerate: (thought: string, dictated: boolean) => void }) {
-  const dictated = useRef(false)
-  const [thought, setThought] = useState(state.draft)
+  const thought = state.draft
+  const [voiceDraft,setVoiceDraft] = useState('')
+  const [retryClip,setRetryClip] = useState<Clip | null>(null)
   /** The on-device recognizer is listening. */
   const [recording, setRecording] = useState(false)
   const [interim, setInterim] = useState('')
@@ -115,12 +116,6 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
   const { evening, sealed } = captureTarget(state, time)
   const canSpeak = VoiceSession.isSupported() || canRecord()
   const voiceFirst = state.settings.inputMode === 'Voice' && canSpeak
-
-  useEffect(() => {
-    if (dictated.current) return
-    const id = setTimeout(() => { if (!dictated.current) actions.setDraft(thought) }, 400)
-    return () => clearTimeout(id)
-  }, [thought])
 
   useEffect(() => {
     mounted.current = true
@@ -157,8 +152,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
   })
 
   const append = (text: string) => {
-    dictated.current = true
-    setThought((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : prev + text))
+    setVoiceDraft((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text}` : prev + text))
   }
 
   const startDevice = () => {
@@ -225,6 +219,18 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
     }, 250)
   }
 
+  const retryRecording = async () => {
+    if (!retryClip || clipPhase !== 'idle') return
+    setClipPhase('writing')
+    try {
+      const text = await transcribe(retryClip)
+      if (!mounted.current) return
+      if (text) { append(text); setRetryClip(null); useDevice.current=false }
+      else toast('No speech detected. Try recording again.')
+    } catch { toast('Could not transcribe. Check your connection and retry.', 'warning') }
+    finally { if (mounted.current) setClipPhase('idle') }
+  }
+
   const finishClip = async () => {
     const rec = clip.current
     if (!rec) return
@@ -240,6 +246,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
         toast('Speak for at least one second before stopping.')
         return
       }
+      setRetryClip(c)
       let text: string
       try {
         text = await transcribe(c)
@@ -251,6 +258,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
         text = await transcribe(c)
       }
       if (!mounted.current) return
+      setRetryClip(null)
       if (text) append(text)
       else toast('No speech detected. Try again closer to the mic.')
     } catch (e) {
@@ -258,7 +266,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       const code = e instanceof WhisperError ? e.code : 'STOP'
       const stage = ['STOP','EMPTY_CLIP','BAD_HEADER'].includes(code) ? 'Recording failed' : 'Transcription failed'
       useDevice.current = true
-      toast(stage === 'Recording failed' ? `Recording failed (${code}). Tap the mic to try again with phone voice.` : `The voice service didn’t answer (${code}). Tap the mic to say it again; phone voice will listen.`, 'warning')
+      toast(stage === 'Recording failed' ? 'Recording failed. Try phone speech recognition.' : 'Transcription failed. Retry this clip or use phone speech recognition.', 'warning')
     } finally {
       if (mounted.current) setClipPhase('idle')
     }
@@ -283,7 +291,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       }
       report('voice', why.code)
       // Only worth a word when the person can't see why: AI off and offline are their own doing.
-      if (VoiceSession.isSupported()) toast(why.code === 'OFFLINE' ? 'You’re offline, so on-device voice is listening.' : why.code === 'NO_AI' ? 'AI is off, so on-device voice is listening.' : 'On-device voice is listening.')
+      if (VoiceSession.isSupported()) toast(why.code === 'OFFLINE' ? 'You’re offline, so phone speech recognition is listening.' : why.code === 'NO_AI' ? 'AI is off, so phone speech recognition is listening.' : 'Phone speech recognition is listening.')
     }
     useDevice.current = false
     startDevice()
@@ -294,7 +302,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
   const busy = recording || clipPhase !== 'idle'
   const status = clipPhase === 'opening' ? 'Opening microphone…' : clipPhase === 'recording' ? `${clipClock} · tap to finish` : clipPhase === 'writing' ? 'Writing it down…' : recording ? 'Listening… tap to finish' : 'Tap to speak'
 
-  const full = [...state.parked, thought.trim()].filter(Boolean).join('\n')
+  const full = [...state.parked, thought.trim(), voiceDraft.trim()].filter(Boolean).join('\n')
   const canGenerate = full.trim().length >= 3
   const prompt = PROMPTS[time.getDate() % PROMPTS.length]
 
@@ -352,7 +360,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       )}
 
       <div className={`relative flex min-h-[104px] flex-1 flex-col ${voiceFirst ? '' : 'mt-5'}`}>
-        <textarea value={thought} onChange={(e) => setThought(e.target.value)} maxLength={4000} aria-label="Your thoughts" placeholder="Everything in your head — tasks, worries, half-ideas. Messy is fine." className={`min-h-0 w-full flex-1 resize-none rounded-2xl border-[1.5px] bg-surface p-4 text-[15px] leading-relaxed text-ink outline-none transition-colors focus:border-accent ${thought ? 'border-accent/60' : 'border-line'} ${voiceFirst ? '' : 'pb-16'}`} />
+        <textarea value={thought} onChange={(e) => actions.setDraft(e.target.value)} maxLength={4000} aria-label="Your thoughts" placeholder="Everything in your head — tasks, worries, half-ideas. Messy is fine." className={`min-h-0 w-full flex-1 resize-none rounded-2xl border-[1.5px] bg-surface p-4 text-[15px] leading-relaxed text-ink outline-none transition-colors focus:border-accent ${thought ? 'border-accent/60' : 'border-line'} ${voiceFirst ? '' : 'pb-16'}`} />
         {!voiceFirst && canSpeak && <div className="absolute bottom-4 right-3">{mic(false)}</div>}
       </div>
 
@@ -363,8 +371,13 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
         </div>
       )}
 
-      {dictated.current && <p className="mt-2 text-xs text-dim">Check names and times before generating. Voice drafts disappear when you leave.</p>}
-      <Btn size="lg" full className="mt-3 shrink-0" disabled={!canGenerate || busy} onClick={() => onGenerate(full, dictated.current)}>
+      {retryClip && clipPhase === 'idle' && <div className="flex gap-2 py-2">
+        <Btn size="sm" onClick={retryRecording} disabled={busy}>Retry recording</Btn>
+        <Btn size="sm" variant="outline" onClick={()=>setRetryClip(null)}>Discard clip</Btn>
+      </div>}
+      {voiceDraft && <textarea aria-label="Voice draft" value={voiceDraft} rows={3} onChange={e=>setVoiceDraft(e.target.value)} className="mt-2 w-full rounded-xl bg-surface p-3 text-ink" />}
+      {voiceDraft && <p className="mt-2 text-xs text-dim">Check names and times before generating. Voice drafts disappear when you leave.</p>}
+      <Btn size="lg" full className="mt-3 shrink-0" disabled={!canGenerate || busy} onClick={() => onGenerate(full, Boolean(voiceDraft.trim()))}>
         <Icon name="sparkle" size={18} fill /> {merge ? 'Add to mission' : evening ? 'Generate tomorrow’s mission' : 'Generate today’s mission'}
       </Btn>
     </div>
@@ -540,20 +553,24 @@ export default function NightScreen({ state, time, streak, onAddManual, onOpenPr
   const locked = isNightLocked(state, time)
 
   const generate = async (thought: string, dictated: boolean) => {
+    const generation = dataGeneration()
     setLoading(true)
     // With the lock off the mic is always there, so every new dump adds to what exists.
     const merge = planned && (adding || !lockOn)
     const result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time), { profile: state.settings.profile, learning: state.learning, existing: day?.tasks })
     setLoading(false)
+    if (generation !== dataGeneration() || getState().draft !== state.draft || JSON.stringify(getState().parked) !== JSON.stringify(state.parked)) {
+      toast('Draft changed. Generate again to include your latest edits.', 'warning')
+      return
+    }
     if (result.fallbackReason) toast(`Planned on device · ${result.fallbackReason}`, 'warning')
     // Only worries, nothing to do: say so instead of saving an empty plan.
     if (!result.tasks.length && !result.later.length) {
       setNothing(result)
-      actions.setDraft('')
       return
     }
     const later = result.later.map((l) => ({ date: addDays(target, l.dayOffset), task: l.task }))
-    actions.setMission(target, capturedOn, { tasks: result.tasks, thought: dictated ? '' : thought, headline: result.headline, letGo: result.letGo, oneThingId: result.oneThingId, quote: dictated ? undefined : result.quote, later }, merge, sealed)
+    actions.setMission(target, capturedOn, { tasks: result.tasks, thought: dictated ? [...state.parked,state.draft].filter(Boolean).join('\n') : thought, headline: result.headline, letGo: result.letGo, oneThingId: result.oneThingId, quote: dictated ? undefined : result.quote, later }, merge, sealed)
     showTomorrow.current = evening || (!result.tasks.length && result.later.some((l) => l.dayOffset === 1))
     setAdding(false)
     setReady(result)

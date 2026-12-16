@@ -51,7 +51,7 @@ export function PrivacyText() {
         <b className="text-ink">AI planning.</b> When AI is enabled, your dump, unordered focus areas, calendar, unfinished tasks and recent planning totals are sent to Groq, Inc. to be turned into a plan, only when you press the button. Your task list is sent for Smart Trim, and a daily summary of pushed task names, counts and estimated minutes for the coach line on Progress. Our server keeps no copy. If AI is off or unreachable, planning happens entirely on your device.
       </p>
       <p>
-        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: ActNote keeps no recording or raw transcript. Voice drafts disappear when you leave. Generated tasks and plan details are saved on this phone. When you’re offline, AI is off, or you choose On-device in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
+        <b className="text-ink">Microphone.</b> Used only while you are recording, after you tap the mic. With Whisper voice recognition (the default), the clip is sent over an encrypted connection to Groq, Inc. to be written down, then thrown away: ActNote keeps no recording or raw transcript. Voice drafts disappear when you leave. Generated tasks and plan details are saved on this phone. When you’re offline, AI is off, or you choose Phone speech in Settings, your phone’s own speech service is used instead and nothing is sent by ActNote.
       </p>
       <p>
         <b className="text-ink">Notifications.</b> Reminders are scheduled on your device. Nothing is sent to a server.
@@ -186,8 +186,8 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           <Row
             icon="sparkle"
             label="Voice recognition"
-            sub={s.voiceEngine === 'whisper' ? 'Whisper: English dictation. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'On-device: your phone’s own speech service, words appear as you talk. Offline support depends on your phone.'}
-            below={<Segmented options={[{ value: 'whisper', label: 'Whisper' }, { value: 'device', label: 'On-device' }]} value={s.voiceEngine} onChange={(v) => set({ voiceEngine: v })} />}
+            sub={s.voiceEngine === 'whisper' ? 'Whisper: English dictation. Tap to record, tap to stop; your clip is sent to Groq to be written down, then discarded. Needs internet.' : 'Phone speech: your phone’s own speech service, words appear as you talk. Offline support depends on your phone.'}
+            below={<Segmented options={[{ value: 'whisper', label: 'Whisper' }, { value: 'device', label: 'Phone speech' }]} value={s.voiceEngine} onChange={(v) => set({ voiceEngine: v })} />}
           />
         </Group>
 
