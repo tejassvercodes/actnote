@@ -282,6 +282,8 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
   for (const r of rows) {
     const { task, signals: s } = r
     task.fixedTime = s.fixedTime || undefined
+    task.critical = critical(s) || undefined
+    task.eligibleMain = !s.optional && !s.fixedTime
     task.firm = s.fixedTime || imminent(s) || s.stakes === 'high' || undefined
     if (high.has(r)) task.priority = 'high'
     else if (protectedRows.has(r) || s.fixedTime) task.priority = 'medium'

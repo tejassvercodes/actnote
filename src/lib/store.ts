@@ -29,6 +29,8 @@ export interface Task {
   /** A few words on why it is High ("Due today · Studies is your #1"), or a nudge for a task moved again and again. */
   why?: string
   /** Due within a day or high stakes when planned: moving it teaches nothing about preferences. */
+  critical?: boolean
+  eligibleMain?: boolean
   firm?: boolean
   /** Reserved on the clock, outside the flexible time allowance. */
   fixedTime?: boolean
@@ -237,6 +239,8 @@ function sanitizeTask(raw: any): Task | null {
     area: LIFE_AREAS.includes(raw.area) ? raw.area : undefined,
     why: typeof raw.why === 'string' && raw.why.trim() ? raw.why.trim().slice(0, 60) : undefined,
     fixedTime: raw.fixedTime === true ? true : undefined,
+    critical: raw.critical === true || undefined,
+    eligibleMain: typeof raw.eligibleMain === 'boolean' ? raw.eligibleMain : undefined,
     firm: raw.firm === true ? true : undefined,
     lastMove: raw.lastMove && Number.isFinite(raw.lastMove.d) && Number.isFinite(raw.lastMove.at) ? { d: raw.lastMove.d, at: raw.lastMove.at } : undefined,
   }
@@ -263,6 +267,47 @@ export function validBackup(data: any): boolean {
     }
   }
   return true
+}
+
+// Preserve the planner's choice unless the day changed underneath it.
+export function reconcileDay(day: DayRecord, incoming?: string) {
+  const open = day.tasks.filter(t => !t.done)
+  const highs = open.filter(t => t.priority === 'high')
+  const urgent = open.find(t => t.critical && t.id === incoming)
+  if (urgent && !highs.includes(urgent)) {
+    urgent.priority = 'high'
+    urgent.why = 'High cost if missed today'
+    highs.push(urgent)
+  }
+  highs.sort((a,b) => Number(!!b.critical) - Number(!!a.critical))
+  for (const task of highs.slice(2)) {
+    task.priority = 'medium'
+    task.why = undefined
+  }
+  const current = day.tasks.find(t => t.id === day.oneThingId)
+  if (current?.done && day.oneThingDone && !incoming) return
+  const candidates = open.filter(t => !t.fixedTime && t.eligibleMain !== false)
+  const best = candidates.find(t => t.priority === 'high' && t.critical) ??
+    candidates.find(t => t.priority === 'high') ?? candidates.find(t => t.priority === 'medium') ?? candidates[0]
+  if (current && candidates.includes(current) && current.priority === best?.priority && (!best.critical || current.critical)) return
+  if (day.oneThingId !== best?.id) {
+    day.quote = undefined
+    day.oneThingId = best?.id
+    day.oneThingDone = false
+  }
+}
+
+function allowHigh(day: DayRecord, id?: string) {
+  const others = day.tasks.filter(t => !t.done && t.id !== id && t.priority === 'high')
+  if (others.length < 2) return true
+  const replace = others.reverse().find(t => !t.critical)
+  if (replace && window.confirm('Only two High tasks fit. Move “' + replace.text + '” to Medium?')) {
+    replace.priority = 'medium'
+    replace.why = undefined
+    return true
+  }
+  toast('Two High tasks already selected. Move one to Medium first.', 'warning')
+  return false
 }
 
 function sanitizeState(raw: any): AppState {
@@ -292,6 +337,7 @@ function sanitizeState(raw: any): AppState {
         carryResolved: Boolean(d.carryResolved),
         focusMinutes: Number(d.focusMinutes) || 0,
       }
+      reconcileDay(days[key])
     }
   }
   return {
@@ -380,6 +426,7 @@ function update(fn: (draft: AppState) => void) {
   if (replacing) return
   const draft: AppState = JSON.parse(JSON.stringify(state))
   fn(draft)
+  for (const day of Object.values(draft.days)) reconcileDay(day)
   commit(draft)
 }
 
@@ -471,6 +518,7 @@ export const actions = {
   addTask(date: string, text: string, priority: Priority, minutes: number) {
     update((d) => {
       const day = ensureDay(d, date)
+      if (priority === 'high' && !allowHigh(day)) priority = 'medium'
       day.tasks.push({ id: uid(), text: text.trim().slice(0, 200), priority, minutes, done: false, source: 'manual', carried: 0, area: areaFromText(text) })
       day.completedAt = undefined
     })
@@ -495,6 +543,12 @@ export const actions = {
     update((d) => {
       const t = ensureDay(d, date).tasks.find((x) => x.id === id)
       if (!t) return
+      if (patch.priority === 'high' && t.priority !== 'high' && !allowHigh(d.days[date],id)) patch = {...patch,priority:t.priority}
+      if (patch.text && patch.text !== t.text) {
+        t.critical = undefined
+        t.why = undefined
+        if (d.days[date].oneThingId === id) d.days[date].quote = undefined
+      }
       if (patch.priority && patch.priority !== t.priority) learnFromMove(d, t, patch.priority)
       Object.assign(t, patch)
     })
@@ -524,6 +578,11 @@ export const actions = {
       const day = ensureDay(d, date)
       const byId = new Map(day.tasks.map((t) => [t.id, t]))
       const ordered: Task[] = []
+      const promoted = items.find(i => i.priority === 'high' && byId.get(i.id)?.priority !== 'high')
+      if (promoted && items.filter(i => i.priority === 'high').length > 2) {
+        if (!allowHigh(day,promoted.id)) return
+        items = items.map(i => i.priority === 'high' && i.id !== promoted.id && byId.get(i.id)?.priority === 'medium' ? {...i,priority:'medium'} : i)
+      }
       for (const item of items) {
         const t = byId.get(item.id)
         if (!t || t.done) continue
@@ -554,16 +613,12 @@ export const actions = {
       const day = ensureDay(d, targetDate)
       // Tasks already on that day (added by hand or moved there) are always kept.
       const existing = new Set(day.tasks.map((t) => t.text.toLowerCase()))
-      const added = payload.tasks.filter((t) => !existing.has(t.text.toLowerCase()))
-      // Automatic choices never make more than two High tasks in a day; the user's own choices stand.
-      let highs = day.tasks.filter((t) => !t.done && t.priority === 'high').length
-      for (const t of added) {
-        if (t.priority !== 'high') continue
-        if (highs >= 2) {
-          t.priority = 'medium'
-          t.why = undefined
-        } else highs++
-      }
+      const added = payload.tasks.filter(t => {
+        const key = t.text.toLowerCase()
+        if (existing.has(key)) return false
+        existing.add(key)
+        return true
+      })
       day.tasks.push(...added)
       if (merge) {
         day.thought = [day.thought, payload.thought].filter(Boolean).join('\n')
@@ -579,6 +634,9 @@ export const actions = {
         day.oneThingDone = false
         day.quote = payload.quote
       }
+      const urgent = added.find(t => t.critical)
+      reconcileDay(day, urgent?.id)
+      if (day.oneThingId && day.oneThingId === payload.oneThingId) day.quote = payload.quote
       // The one thing leads the queue; after that the order is the user's to change.
       const lead = day.tasks.findIndex((t) => t.id === day.oneThingId)
       if (lead > 0) day.tasks.unshift(day.tasks.splice(lead, 1)[0])
