@@ -67,8 +67,8 @@ export default function App() {
   }, [today])
 
   useEffect(() => {
-    syncNotifications(state)
-  }, [state])
+    void syncNotifications(state)
+  }, [state.days, state.settings, state.onboarded, today])
 
   useEffect(() => {
     const color = { night: '#0b1533', dark: '#0f172a', light: '#f7f4ee' }[theme]
@@ -76,7 +76,7 @@ export default function App() {
     document.body.style.background = color
   }, [theme])
 
-  useEffect(() => onNotificationTap((s) => setScreen(s === 'night' ? 'night' : 'today')), [])
+  useEffect(() => onNotificationTap(s => { setTomorrowView(false); setScreen(s === 'night' ? 'night' : 'today') }), [])
 
   useEffect(
     () =>

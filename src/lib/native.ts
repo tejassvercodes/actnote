@@ -36,7 +36,7 @@ export function onAppResume(handler: () => void): () => void {
 
 // ─── Notifications ────────────────────────────────────────────────────────────
 
-const CHANNEL = 'actnote-reminders'
+const CHANNEL = 'actnote-private-v2'
 // Every notification is scheduled with isExactNotification: false. The plugin's default
 // (true) sends the user to Android's "Alarms & reminders" settings on each schedule call.
 
@@ -88,7 +88,8 @@ function at(dayOffset: number, hhmm: string): Date {
   return new Date(d.getTime() - (now().getTime() - Date.now()))
 }
 
-function buildSchedule(state: AppState): LocalNotificationSchema[] {
+export function buildSchedule(state: AppState): LocalNotificationSchema[] {
+  if (!state.onboarded) return []
   const s = state.settings
   const out: LocalNotificationSchema[] = []
   const today = logicalKey()
@@ -120,7 +121,7 @@ function buildSchedule(state: AppState): LocalNotificationSchema[] {
     if (s.middayNudge && isSealed) {
       push(300 + i, at(i, '13:30'), 'Last night’s message is still sealed', `You left yourself a note at ${saidAt} and haven’t opened it yet.`, 'today')
     } else if (s.middayNudge && one) {
-      push(300 + i, at(i, '13:30'), 'Your one thing is still open', `“${one.text}” — you only have to start.`, 'today')
+      push(300 + i, at(i, '13:30'), 'Your one thing is still open', 'Open ActNote when you’re ready to start.', 'today')
     } else if (s.middayNudge && open.length > 0) {
       push(300 + i, at(i, '13:30'), 'Halfway through the day', `${open.length} task${open.length === 1 ? '' : 's'} still open. Starting one of them counts.`, 'today')
     }
@@ -129,7 +130,7 @@ function buildSchedule(state: AppState): LocalNotificationSchema[] {
     if (s.reminderOn && !nextDay?.plannedAt) {
       const title = i === 0 && streak >= 2 ? `🔥 Keep your ${streak}-day streak` : '🌙 Time to empty your head'
       // If today's one thing slipped, say so: it is the best reason to plan tonight.
-      const body = i === 0 && one ? `“${one.text}” didn’t happen today. Tell tonight’s you what’s on your mind and it carries over.` : NIGHT_PROMPTS[(new Date(calKey).getDate() + i) % NIGHT_PROMPTS.length]
+      const body = i === 0 && one ? 'Review your day and plan tomorrow in ActNote.' : NIGHT_PROMPTS[(new Date(calKey).getDate() + i) % NIGHT_PROMPTS.length]
       push(100 + i, at(i, s.reminderTime), title, body, 'night')
     }
   }
@@ -139,23 +140,25 @@ function buildSchedule(state: AppState): LocalNotificationSchema[] {
   return out
 }
 
-let scheduleTimer: ReturnType<typeof setTimeout> | undefined
-
-/** Rebuild every scheduled reminder from the current state (debounced). */
+let scheduling = Promise.resolve()
+let latest = 0
 export function syncNotifications(state: AppState) {
   if (!isNative) return
-  clearTimeout(scheduleTimer)
-  scheduleTimer = setTimeout(async () => {
-    try {
-      if (!(await notificationsAllowed())) return
-      await LocalNotifications.createChannel({ id: CHANNEL, name: 'Reminders', description: 'Night dump, morning mission and midday nudges', importance: 4, visibility: 1 })
-      const pending = await LocalNotifications.getPending()
-      const ours = pending.notifications
-      if (ours.length) await LocalNotifications.cancel({ notifications: ours.map((n) => ({ id: n.id })) })
-      const next = buildSchedule(state)
-      if (next.length) await LocalNotifications.schedule({ notifications: next })
-    } catch (e) {
-      console.warn('Could not schedule reminders', e)
+  const version = ++latest
+  scheduling = scheduling.then(async () => {
+    if (version !== latest) return
+    const next = buildSchedule(state)
+    const allowed = await notificationsAllowed()
+    const {notifications} = await LocalNotifications.getPending()
+    if (allowed && next.length) {
+      await LocalNotifications.createChannel({id:CHANNEL,name:'Private reminders',description:'Night, morning and midday reminders',importance:4,visibility:0})
+      // Stable IDs replace old schedules. Remove obsolete ones only after success.
+      await LocalNotifications.schedule({notifications:next})
     }
-  }, 800)
+    const obsolete = notifications.filter(old=>!allowed || !next.some(n=>n.id===old.id))
+    if (obsolete.length) await LocalNotifications.cancel({notifications:obsolete.map(({id})=>({id}))})
+  }).catch(()=>{
+    window.dispatchEvent(new CustomEvent('nn-toast',{detail:{message:'Reminders could not be updated. Check notification settings.',type:'warning'}}))
+  })
+  return scheduling
 }

@@ -119,6 +119,7 @@ export function Onboarding({ state }: { state: AppState }) {
   const last = step === slides.length + 1
 
   const finish = async (withReminders: boolean) => {
+    if (!withReminders) actions.updateSettings({reminderOn:false,morningOn:false,middayNudge:false})
     if (withReminders && isNative) {
       const ok = await requestNotifications()
       if (!ok) actions.updateSettings({ reminderOn: false, morningOn: false, middayNudge: false })
