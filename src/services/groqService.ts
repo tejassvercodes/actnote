@@ -537,17 +537,21 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
 
 /** Lighten the remaining workload. Finished tasks are never touched. */
 export function trimLocally(open: Task[]): Task[] {
-  const keep = open.filter((t) => t.priority !== 'low')
-  const low = open.filter((t) => t.priority === 'low')
-  const shorten = (t: Task): Task => (t.priority === 'high' ? t : { ...t, minutes: Math.max(10, Math.round((t.minutes * 0.6) / 5) * 5) })
-  if (low.length >= 2) {
-    return [
-      ...keep.map(shorten),
-      { id: uid(), text: `Quick sweep: ${low.map((t) => t.text).join(', ')}`.slice(0, 140), priority: 'low', minutes: 15, done: false, source: 'ai', carried: 0, note: 'Do what fits in 15 minutes, drop the rest' },
-    ]
+  return trimSuggestions(open, open.map(t => ({id:t.id,minutes:Math.max(10, Math.round(t.minutes * 0.6 / 5) * 5)})))
+}
+
+// Treat the response as duration hints only. Never use it as the list itself.
+export function trimSuggestions(open: Task[], hints: unknown): Task[] {
+  const minutes = new Map<string,number>()
+  if (Array.isArray(hints)) for (const hint of hints) {
+    if (typeof hint?.id !== 'string') continue
+    minutes.set(hint.id, minutes.has(hint.id) ? NaN : hint.minutes)
   }
-  if (low.length === 1 && keep.length >= 3) return keep.map(shorten)
-  return open.map(shorten)
+  return open.map(t => {
+    const n = minutes.get(t.id)
+    if (t.done || t.fixedTime || t.firm || t.priority === 'high' || !n || !Number.isInteger(n) || n < 5 || n >= t.minutes) return t
+    return {...t,minutes:n}
+  })
 }
 
 export async function smartTrim(open: Task[]): Promise<{ tasks: Task[]; usedAI: boolean }> {
@@ -556,18 +560,9 @@ export async function smartTrim(open: Task[]): Promise<{ tasks: Task[]; usedAI: 
 
   try {
     const parsed = await callAI('trim', { tasks: open.map((t) => ({ id: t.id, text: t.text, priority: t.priority, minutes: t.minutes, when: t.when ?? '' })) })
-    const byId = new Map(open.map((t) => [t.id, t]))
-    const out: Task[] = []
-    for (const raw of Array.isArray(parsed?.tasks) ? parsed.tasks : []) {
-      const t = toTask(raw)
-      if (!t) continue
-      const original = byId.get(String(raw.id))
-      out.push(original ? { ...original, text: t.text, priority: t.priority, minutes: t.minutes, note: t.note, when: t.when ?? original.when } : t)
-    }
-    // Guarantee no high-priority task was lost.
-    open.filter((t) => t.priority === 'high' && !out.some((o) => o.id === t.id)).forEach((t) => out.unshift(t))
-    if (!out.length) return { tasks: trimLocally(open), usedAI: false }
-    return { tasks: out, usedAI: true }
+    const tasks = trimSuggestions(open,parsed?.tasks)
+    if (tasks.every((t,i) => t === open[i])) return {tasks:trimLocally(open),usedAI:false}
+    return {tasks,usedAI:true}
   } catch (e) {
     console.warn('AI trim unavailable')
     return { tasks: trimLocally(open), usedAI: false }

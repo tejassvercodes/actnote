@@ -136,17 +136,8 @@ export function describeContext(thought: string, ctx: PlanContext): string {
 
 export const TRIM_PROMPT = `You lighten an overwhelmed person's task list inside ActNote.
 
-Rules:
-- Keep every "high" priority task, with the same id and text.
-- Cut the total minutes by 25–40%: shorten, merge or drop medium and low tasks. Prefer shortening a task to its first useful step over dropping it.
-- Never add new work.
-- Reuse the original "id" for tasks you keep or shorten; use "id": "" for a merged task.
-- Keep each task's "when" if it has one. Never drop or shorten a task whose "when" is a clock time (an appointment happens at its time anyway).
-- "note" says in under 10 words what changed (e.g. "Shortened to a first pass").
-- Write in the language the tasks are written in.
-
-Respond with JSON only:
-{"tasks": [{"id": string, "text": string, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string}]}`
+Suggest a smaller first session for flexible Medium and Low tasks. Keep every task exactly once with its original id. Never combine, remove, rename or reprioritise tasks. Do not shorten High tasks, appointments or deadlines. Never increase minutes. Return only JSON:
+{"tasks":[{"id":string,"minutes":number}]}`
 
 // ─── Coach ────────────────────────────────────────────────────────────────────
 

@@ -114,6 +114,7 @@ function TaskSheet({ task, date, onClose }: { task: Task; date: string; onClose:
 function TrimSheet({ day, onClose }: { day: DayRecord; onClose: () => void }) {
   const open = day.tasks.filter((t) => !t.done)
   const [result, setResult] = useState<{ tasks: Task[]; usedAI: boolean } | null>(null)
+  const snapshot = useRef(JSON.stringify(day.tasks))
   const request = useRef<ReturnType<typeof smartTrim> | null>(null)
 
   useEffect(() => {
@@ -163,17 +164,20 @@ function TrimSheet({ day, onClose }: { day: DayRecord; onClose: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="mb-4 text-[12px] leading-relaxed text-dim">🛡️ High-priority tasks are always kept. {result.usedAI ? '' : 'Trimmed on your device.'}</p>
+          <p className="mb-4 text-[12px] leading-relaxed text-dim">Only session lengths change. All tasks stay on your list. {result.usedAI ? '' : 'Trimmed on your device.'}</p>
           <Btn
             full
             size="lg"
             onClick={() => {
-              actions.replaceTasks(day.date, [...day.tasks.filter((t) => t.done), ...result.tasks])
-              toast('Mission trimmed. Breathe.', 'success')
+              if (!actions.applyTrim(day.date, snapshot.current, result.tasks)) {
+                onClose()
+                return toast('Your list changed. Open Smart Trim again.', 'warning')
+              }
+              toast('Shorter sessions applied. Undo is available on Today.', 'success')
               onClose()
             }}
           >
-            Apply
+            {after < before ? 'Apply shorter sessions' : 'Keep current estimates'}
           </Btn>
           <Btn full variant="outline" className="mt-2" onClick={onClose}>
             Keep my list
@@ -370,6 +374,9 @@ export default function TodayScreen({ state, time, streak, addOpen, setAddOpen, 
               <Icon name="plus" size={17} /> Add a task
             </button>
 
+            {day.tasks.some(t=>t.beforeTrim !== undefined) && (
+              <Btn full variant="outline" className="mt-3" onClick={()=>actions.undoTrim(date)}>Undo Smart Trim</Btn>
+            )}
             {open.length >= 4 && (
               <div className="mt-4 flex items-center gap-3 rounded-3xl border border-line bg-accent-soft p-4">
                 <div className="min-w-0 flex-1">

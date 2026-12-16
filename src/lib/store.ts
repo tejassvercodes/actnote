@@ -16,6 +16,7 @@ export interface Task {
   priority: Priority
   minutes: number
   done: boolean
+  beforeTrim?: number
   doneAt?: number
   source: 'ai' | 'manual'
   /** How many times this task has been pushed to a later day. */
@@ -230,6 +231,7 @@ function sanitizeTask(raw: any): Task | null {
     priority: (['high', 'medium', 'low'] as const).includes(raw.priority) ? raw.priority : 'medium',
     minutes: parseDuration(raw.minutes ?? raw.duration),
     done: Boolean(raw.done),
+    beforeTrim: Number.isFinite(raw.beforeTrim) ? raw.beforeTrim : undefined,
     doneAt: typeof raw.doneAt === 'number' ? raw.doneAt : undefined,
     source: raw.source === 'ai' ? 'ai' : 'manual',
     carried: Number(raw.carried) || 0,
@@ -550,6 +552,7 @@ export const actions = {
         if (d.days[date].oneThingId === id) d.days[date].quote = undefined
       }
       if (patch.priority && patch.priority !== t.priority) learnFromMove(d, t, patch.priority)
+      if (patch.minutes !== undefined && patch.minutes !== t.minutes) delete t.beforeTrim
       Object.assign(t, patch)
     })
   },
@@ -595,13 +598,30 @@ export const actions = {
     })
   },
 
-  replaceTasks(date: string, tasks: Task[]) {
-    update((d) => {
-      ensureDay(d, date).tasks = tasks
+  applyTrim(date:string, snapshot:string, tasks:Task[]) {
+    if (replacing || JSON.stringify(state.days[date]?.tasks) !== snapshot) return false
+    const byId = new Map(tasks.map(t=>[t.id,t.minutes]))
+    update(d=>{
+      for (const t of d.days[date].tasks) {
+        const minutes = byId.get(t.id)
+        if (t.done || t.fixedTime || t.firm || t.priority==='high' || !minutes || !Number.isInteger(minutes) || minutes < 5 || minutes >= t.minutes) continue
+        t.beforeTrim ??= t.minutes
+        t.minutes = minutes
+      }
+    })
+    return true
+  },
+
+  undoTrim(date:string) {
+    update(d=>{
+      for (const t of d.days[date].tasks) {
+        if (t.beforeTrim === undefined) continue
+        t.minutes = t.beforeTrim
+        delete t.beforeTrim
+      }
     })
   },
 
-  /** Save the mission produced by a brain dump. */
   setMission(
     targetDate: string,
     capturedOn: string,
