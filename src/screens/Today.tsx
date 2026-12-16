@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { actions, toast, type AppState, type DayRecord, type Priority, type Task } from '../lib/store'
+import { actions, getState, toast, type AppState, type DayRecord, type Priority, type Task } from '../lib/store'
 import { ReorderList, type HandleProps } from '../components/Reorder'
 import { addDays, formatMinutes, isCaptureOpen, logicalKey, partOfDay, prettyDate } from '../lib/dates'
 import { smartTrim } from '../services/groqService'
 import { haptic } from '../lib/native'
-import { Btn, Confetti, Dialog, DurationPicker, Header, Icon, PRIORITY_META, PriorityPicker, Ring, Segmented, Sheet, StreakChip } from '../components/ui'
+import { ReportSuggestion, Btn, Confetti, Dialog, DurationPicker, Header, Icon, PRIORITY_META, PriorityPicker, Ring, Segmented, Sheet, StreakChip } from '../components/ui'
 
 // ─── Task row ─────────────────────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ function TaskRow({ task, onToggle, onOpen, handle, landing }: { task: Task; onTo
           {task.carried > 0 && <span className="rounded-md bg-bad-soft px-1.5 py-0.5 font-semibold text-bad">pushed {task.carried}×</span>}
         </p>
         {/* Why it is High, in a few words. Shown only while it sits in High and isn't done. */}
-        {task.why && !task.done && !landing && (task.priority === 'high' || task.why.startsWith('Moved')) && <p className={`mt-1 truncate text-[11.5px] font-medium ${task.priority === 'high' ? 'text-p-high/90' : 'text-dim'}`}>{task.why}</p>}
+        {task.why && !task.done && !landing && <p className={`mt-1 break-words text-[12px] font-medium ${task.priority === 'high' ? 'text-p-high/90' : 'text-dim'}`}>{task.why}</p>}
       </button>
       {handle && (
         <button {...handle} className={`${handle.className} flex w-10 shrink-0 items-center justify-center text-dim`}>
@@ -70,8 +70,23 @@ function TaskForm({ initial, submitLabel, onSubmit }: { initial?: Task; submitLa
 }
 
 function TaskSheet({ task, date, onClose }: { task: Task; date: string; onClose: () => void }) {
+  const peers = getState().days[date].tasks.filter(t=>!t.done && t.priority===task.priority)
+  const index = peers.findIndex(t=>t.id===task.id)
+  const move = (by:number) => {
+    const all=getState().days[date].tasks.filter(t=>!t.done)
+    const a=all.findIndex(t=>t.id===task.id)
+    const b=all.findIndex(t=>t.id===peers[index+by]?.id)
+    if (a<0 || b<0) return
+    ;[all[a],all[b]]=[all[b],all[a]]
+    actions.arrange(date,all)
+    onClose()
+  }
   return (
     <Sheet onClose={onClose} title="Edit task">
+      {index>=0 && peers.length>1 && <div className="mb-3 flex flex-wrap gap-2">
+        <Btn size="sm" variant="outline" disabled={index===0} onClick={()=>move(-1)}>Move up</Btn>
+        <Btn size="sm" variant="outline" disabled={index===peers.length-1} onClick={()=>move(1)}>Move down</Btn>
+      </div>}
       <TaskForm
         initial={task}
         submitLabel="Save"
@@ -80,6 +95,7 @@ function TaskSheet({ task, date, onClose }: { task: Task; date: string; onClose:
           onClose()
         }}
       />
+      {task.source==='ai' && <ReportSuggestion/>}
       {task.note && <p className="mt-4 rounded-2xl bg-accent-soft px-4 py-3 text-[13px] leading-relaxed text-ink">💡 {task.note}</p>}
       <div className="mt-4 grid grid-cols-2 gap-2">
         {!task.done && (
@@ -150,6 +166,7 @@ function TrimSheet({ day, onClose }: { day: DayRecord; onClose: () => void }) {
               <p className="text-[11px] text-dim">{result.tasks.length} tasks</p>
             </div>
           </div>
+          {result.usedAI && <ReportSuggestion/>}
           <ul className="mb-4 flex flex-col gap-2">
             {result.tasks.map((t) => (
               <li key={t.id} className="rounded-2xl border border-line px-4 py-3">

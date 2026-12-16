@@ -1,3 +1,4 @@
+import { env } from '../config/env'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Priority, ToastType } from '../lib/store'
 
@@ -190,11 +191,37 @@ export function DurationPicker({ value, onChange }: { value: number; onChange: (
 
 // ─── Overlays ─────────────────────────────────────────────────────────────────
 
+export function ReportSuggestion() {
+  return <a className="mt-2 inline-block py-2 text-xs text-accent underline" href={`mailto:${env.reportEmail}`}>Report a problem with this suggestion</a>
+}
+
+function useDialogFocus() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    const panel=ref.current
+    if (!panel) return
+    const previous=document.activeElement
+    panel.focus()
+    const trap = (event:KeyboardEvent)=>{
+      if (event.key !== 'Tab' || !panel.contains(document.activeElement)) return
+      const controls=Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea, a[href], [tabindex="0"]')).filter(n=>n.getClientRects().length)
+      const first=controls[0], last=controls[controls.length-1]
+      if (!first) { event.preventDefault(); return }
+      if (event.shiftKey && (document.activeElement===first || document.activeElement===panel)) {event.preventDefault();last.focus()}
+      if (!event.shiftKey && document.activeElement===last) {event.preventDefault();first.focus()}
+    }
+    panel.addEventListener('keydown',trap)
+    return ()=>{panel.removeEventListener('keydown',trap); if(previous instanceof HTMLElement) previous.focus()}
+  },[])
+  return ref
+}
+
 export function Sheet({ onClose, children, title }: { onClose: () => void; children: ReactNode; title?: string }) {
   useBackClose(onClose)
+  const focus = useDialogFocus()
   return (
     <div className="scrim anim-fade absolute inset-0 z-50 flex items-end" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="glass-thick glass-panel anim-sheet scroll-area max-h-[88%] w-full rounded-t-[30px] px-5 pt-3" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
+      <div ref={focus} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} className="glass-thick glass-panel anim-sheet scroll-area max-h-[88%] w-full rounded-t-[30px] px-5 pt-3" style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))' }}>
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-dim/40" />
         {title && <h2 className="mb-4 font-display text-xl font-extrabold tracking-tight text-ink">{title}</h2>}
         {children}
@@ -205,9 +232,10 @@ export function Sheet({ onClose, children, title }: { onClose: () => void; child
 
 export function Dialog({ onClose, children, label }: { onClose: () => void; children: ReactNode; label: string }) {
   useBackClose(onClose)
+  const focus = useDialogFocus()
   return (
     <div className="scrim anim-fade absolute inset-0 z-50 flex items-center justify-center p-6">
-      <div role="dialog" aria-modal="true" aria-label={label} className="glass-thick glass-panel anim-pop scroll-area relative max-h-full w-full rounded-[30px] p-7">
+      <div ref={focus} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} className="glass-thick glass-panel anim-pop scroll-area relative max-h-full w-full rounded-[30px] p-7">
         {children}
       </div>
     </div>

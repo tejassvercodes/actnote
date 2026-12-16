@@ -3,7 +3,7 @@ import type { Insights } from '../lib/insights'
 import { actions, dataGeneration, type AppState } from '../lib/store'
 import { addDays, fromKey, weekdayShort } from '../lib/dates'
 import { coachLine, type CoachDay } from '../services/groqService'
-import { Card, Header, Icon, SectionTitle } from '../components/ui'
+import { ReportSuggestion, Card, Header, Icon, SectionTitle } from '../components/ui'
 
 /** The last two weeks, boiled down to what the coach needs. */
 function coachDays(state: AppState, today: string): CoachDay[] {
@@ -49,7 +49,7 @@ function Coach({ state, streak, today }: { state: AppState; streak: number; toda
   return (
     <div className="glass-lite mb-4 flex items-start gap-3 rounded-2xl px-4 py-3">
       <Icon name="sparkle" size={17} fill className="mt-0.5 shrink-0 text-accent" />
-      <p className="text-[13.5px] leading-snug text-ink">{text}</p>
+      <div><p className="text-[13.5px] leading-snug text-ink">{text}</p>{fresh && <ReportSuggestion/>}</div>
     </div>
   )
 }

@@ -8,7 +8,7 @@ import { buildPlanContext } from '../services/planContext'
 import { VoiceSession } from '../services/voiceService'
 import { type Clip, ClipRecorder, MAX_CLIP_MS, WARN_CLIP_MS, WhisperError, canRecord, transcribe, whisperUnavailable } from '../services/whisperService'
 import { haptic } from '../lib/native'
-import { Btn, Dialog, Header, Icon, PRIORITY_META, StreakChip } from '../components/ui'
+import { ReportSuggestion, Btn, Dialog, Header, Icon, PRIORITY_META, StreakChip } from '../components/ui'
 import { sealTime } from '../components/Overlays'
 
 const PROMPTS = [
@@ -522,6 +522,7 @@ function MissionReady({ mission, day, isTomorrow, tomorrow, morningTime, onClose
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Add a line for morning-you (optional)" aria-label="A line for your morning self" className="mt-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3 text-[14px] text-ink outline-none focus:border-accent" />
         )}
         <p className="mt-3 text-[11.5px] text-dim">{mission.usedAI ? '✨ Planned by AI' : mission.fallbackReason ? `On device · ${mission.fallbackReason}` : 'On device · AI off'}</p>
+        {mission.usedAI && <ReportSuggestion/>}
         <Btn full size="lg" className="mt-5" onClick={close}>
           {isTomorrow ? 'Seal it. Good night ✨' : tomorrow ? 'See tomorrow’s tasks' : 'Let’s go'}
         </Btn>
@@ -607,7 +608,8 @@ export default function NightScreen({ state, time, streak, onAddManual, onOpenPr
                 ))}
               </div>
             )}
-            <Btn full size="lg" className="mt-5" onClick={() => setNothing(null)}>
+            {nothing.usedAI && <ReportSuggestion/>}
+          <Btn full size="lg" className="mt-5" onClick={() => setNothing(null)}>
               Okay
             </Btn>
           </div>

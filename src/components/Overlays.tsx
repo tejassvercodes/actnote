@@ -128,7 +128,7 @@ export function Onboarding({ state }: { state: AppState }) {
   }
 
   return (
-    <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(3rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
+    <div data-theme="night" className="night-sky scroll-area absolute inset-0 z-[80] flex flex-col px-5" style={{ paddingTop: 'calc(3rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(2rem + env(safe-area-inset-bottom, 0px))' }}>
       {step !== quizStep && (
         <div className="flex gap-1.5">
           {[0, 1, 2, 3, 4].map((n) => (
@@ -165,7 +165,7 @@ export function Onboarding({ state }: { state: AppState }) {
             { label: 'Night reminder', sub: 'Time to empty your head', value: s.reminderTime, key: 'reminderTime' as const },
             { label: 'Morning mission', sub: 'Your plan, delivered', value: s.morningTime, key: 'morningTime' as const },
           ].map((r) => (
-            <label key={r.key} className="mb-3 flex items-center justify-between rounded-3xl glass-lite px-5 py-4">
+            <label key={r.key} className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-3xl glass-lite px-5 py-4">
               <span>
                 <span className="block font-display text-[16px] font-bold text-ink">{r.label}</span>
                 <span className="block text-[13px] text-dim">{r.sub}</span>
@@ -187,14 +187,15 @@ export function Onboarding({ state }: { state: AppState }) {
         </div>
       ) : (
         <div>
-          <p className="mb-4 text-center text-[12.5px] leading-relaxed text-dim">
+          <div className="mb-4 text-center text-[12.5px] leading-relaxed text-dim">
+            <label className="mb-3 flex items-center gap-3 text-base text-ink"><input type="checkbox" checked={s.aiEnabled} onChange={e=>actions.updateSettings({aiEnabled:e.target.checked})}/> Use AI planning and Whisper</label>
             With AI on, Whisper sends each optional voice clip to Groq when recording stops. Generate sends your dump and plan context. We save the plan on this phone and discard the recording and raw voice draft. You can turn AI off in Settings.{' '}
             {env.privacyUrl && (
               <a href={env.privacyUrl} target="_blank" rel="noreferrer" className="text-accent underline">
                 Privacy policy
               </a>
             )}
-          </p>
+          </div>
           <Btn full size="lg" onClick={() => finish(true)}>
             {isNative ? 'Turn on reminders & start' : 'Start'}
           </Btn>

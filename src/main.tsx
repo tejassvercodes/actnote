@@ -7,6 +7,15 @@ import './index.css'
 import './glass.css'
 import { flushStorage, restoreStorage } from './lib/storage'
 
+class Recovery extends React.Component<React.PropsWithChildren, {failed:boolean}> {
+  state = {failed:false}
+  static getDerivedStateFromError() { return {failed:true} }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return <main className="p-6">ActNote could not display this screen. <button onClick={()=>location.reload()}>Restart ActNote</button></main>
+  }
+}
+
 // Saved data is read from native storage before the app (and its store) loads,
 // so the first frame already shows the user's own tasks.
 document.addEventListener('visibilitychange', () => { void flushStorage() })
@@ -18,7 +27,7 @@ Promise.race([restoreStorage(), new Promise<never>((_, reject) =>
   .then(({ default: App }) => {
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <React.StrictMode>
-        <App />
+        <Recovery><App /></Recovery>
       </React.StrictMode>,
     )
   })

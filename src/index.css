@@ -241,3 +241,12 @@ textarea::placeholder {
     transition-duration: 0.01ms !important;
   }
 }
+
+:where(button, input, textarea, a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+:where(p, h1, h2, h3, button) { overflow-wrap: anywhere; }
+@media (max-width: 350px) {
+  [role="dialog"] { padding-inline: 1rem; }
+}
