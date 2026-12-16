@@ -9,7 +9,7 @@ type Scenario = (typeof data.scenarios)[number] & { high?: string[]; notHigh?: s
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export async function runEval(ids?: number[], gapMs = 7000) {
+export async function runEval(ids?: number[], gapMs = 8500) {
   const night = new Date(2026, 11, 16)
   night.setHours(21, 30, 0, 0)
   const tomorrow = new Date(night)

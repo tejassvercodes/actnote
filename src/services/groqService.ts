@@ -480,11 +480,19 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
   try {
     if (thought.length > 4000) throw new AIError('Too long.', 'TOO_LARGE', 0)
     const requestContext = { ...ctx, existing: ctx.existing.slice(0, 20), minutesLeftToday: undefined }
-    const data = await callAI('plan', { thought, ctx: requestContext })
-    if (!validPlan(data)) throw new AIError('Incomplete plan.', 'BAD_PLAN', 200)
-    const mission = readMission(data, thought, ctx, local)
-    const actions = data.inventory.filter((i:any) => ['task','event','idea'].includes(i.kind))
-    if (mission.tasks.length + mission.later.length < actions.length) throw new AIError('Incomplete plan.', 'INCOMPLETE', 200)
+    const extract = async () => {
+      const data = await callAI('plan', { thought, ctx: requestContext })
+      if (!validPlan(data)) throw new AIError('Incomplete plan.', 'BAD_PLAN', 200)
+      const mission = readMission(data, thought, ctx, local)
+      const actions = data.inventory.filter((i:any) => ['task','event','idea'].includes(i.kind))
+      if (mission.tasks.length + mission.later.length < actions.length) throw new AIError('Incomplete plan.', 'INCOMPLETE', 200)
+      return mission
+    }
+    // Retry only structurally incomplete responses. Never retry based on rank.
+    const mission = await extract().catch(error => {
+      if (!(error instanceof AIError) || !['BAD_PLAN','INCOMPLETE','BAD_JSON','EMPTY_PLAN'].includes(error.code) || getAIMode() !== 'proxy') throw error
+      return extract()
+    })
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
       const offline = planLocally(thought, ctx, local)
       if (offline.tasks.length || offline.later.length) {
