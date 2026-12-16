@@ -17,6 +17,7 @@ export interface TranscribeEnv {
   GROQ_API_KEY: string
   WHISPER_ENDPOINT: string
   WHISPER_MODEL: string
+  WHISPER_FALLBACK_MODEL?: string
   AI_TIMEOUT_MS: string
   VOICE_MAX_BYTES: string
   VOICE_MAX_MS: string
@@ -140,28 +141,48 @@ export async function handleTranscribe(request: Request, env: TranscribeEnv, jso
   if (!env.GROQ_API_KEY) return fail(500, 'NOT_CONFIGURED', 'The AI server has no Groq key yet.')
 
   const audio = file as Blob
-  const upload = new FormData()
-  upload.append('file', audio, `clip.${/mp4|m4a|aac/i.test(audio.type) ? 'm4a' : /ogg/i.test(audio.type) ? 'ogg' : /wav/i.test(audio.type) ? 'wav' : 'webm'}`)
-  upload.append('model', env.WHISPER_MODEL)
-  upload.append('language', 'en')
-  upload.append('temperature', '0')
-  upload.append('response_format', 'verbose_json')
-
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), Number(env.AI_TIMEOUT_MS) || 30_000)
+  const name = `clip.${/mp4|m4a|aac/i.test(audio.type) ? 'm4a' : /ogg/i.test(audio.type) ? 'ogg' : /wav/i.test(audio.type) ? 'wav' : 'webm'}`
+  // Groq's speech service has brief hiccups: try the main model, then a second one, before giving up.
+  const models = [...new Set([env.WHISPER_MODEL, env.WHISPER_FALLBACK_MODEL || 'whisper-large-v3'].filter(Boolean))]
+  const deadline = started + (Number(env.AI_TIMEOUT_MS) || 30_000)
   let body: any
-  let res: Response
-  try {
-    res = await send(env.WHISPER_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, body: upload, signal: controller.signal })
-    if (res.ok) body = await res.json().catch(() => null)
-    if (controller.signal.aborted) return fail(504, 'UPSTREAM_TIMEOUT', 'Transcription took too long.')
-  } catch (e: any) {
-    return fail(504, controller.signal.aborted ? 'UPSTREAM_TIMEOUT' : 'NETWORK', e?.name === 'AbortError' ? 'Transcription took too long.' : 'Couldn’t reach the transcription service.')
-  } finally {
-    clearTimeout(timer)
+  let res: Response | undefined
+  let upstream = 0
+  for (const model of models) {
+    const upload = new FormData()
+    upload.append('file', audio, name)
+    upload.append('model', model)
+    upload.append('language', 'en')
+    upload.append('temperature', '0')
+    upload.append('response_format', 'verbose_json')
+    const left = deadline - Date.now()
+    if (model !== models[0] && left < 2_000) break
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), left)
+    try {
+      res = await send(env.WHISPER_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` }, body: upload, signal: controller.signal })
+      upstream = res.status
+      if (res.ok) body = await res.json().catch(() => null)
+      // Timed out while reading the answer: the same as no answer.
+      if (controller.signal.aborted) {
+        upstream = 504
+        res = undefined
+      }
+    } catch (e: any) {
+      upstream = controller.signal.aborted ? 504 : 599
+      res = undefined
+    } finally {
+      clearTimeout(timer)
+    }
+    if (res?.ok && body) break
+    // The clip itself or the key is the problem: another model will not help.
+    if (res && [400, 401, 403, 413, 415, 422].includes(res.status)) break
+    console.log(JSON.stringify({ task: 'transcribe', retry: model, upstream }))
   }
 
+  if (!res) return fail(504, upstream === 504 ? 'UPSTREAM_TIMEOUT' : 'NETWORK', upstream === 504 ? 'Transcription took too long.' : 'Couldn’t reach the transcription service.')
   if (!res.ok) {
+    console.log(JSON.stringify({ task: 'transcribe', upstream }))
     if (res.status === 400 || res.status === 415 || res.status === 422) return fail(502, 'UPSTREAM_AUDIO', 'Audio request rejected.')
     if (res.status === 429) return fail(503, 'BUSY', 'Transcription is busy right now. Try again shortly.')
     if (res.status === 401 || res.status === 403) return fail(500, 'NOT_CONFIGURED', 'The AI server’s Groq key isn’t working.')

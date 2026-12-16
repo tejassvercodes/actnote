@@ -186,3 +186,20 @@ it('times out while reading transcription, not just headers', async () => {
   const result=await call(request(),makeEnv({AI_TIMEOUT_MS:'5'}),slow as any)
   expect(result.body.error.code).toBe('UPSTREAM_TIMEOUT')
 })
+
+it('retries a second Whisper model when Groq has a hiccup', async () => {
+  const send = vi.fn()
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ text: 'Call Swathi tomorrow.' }))
+  const result = await call(request(), makeEnv(), send as any)
+  expect(result.res.status).toBe(200)
+  expect(result.body.text).toBe('Call Swathi tomorrow.')
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('does not retry a clip Groq rejected', async () => {
+  const send = vi.fn().mockResolvedValue(new Response('', { status: 400 }))
+  const result = await call(request(), makeEnv(), send as any)
+  expect(result.body.error.code).toBe('UPSTREAM_AUDIO')
+  expect(send).toHaveBeenCalledTimes(1)
+})

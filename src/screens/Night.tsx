@@ -240,7 +240,16 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
         toast('Speak for at least one second before stopping.')
         return
       }
-      const text = await transcribe(c)
+      let text: string
+      try {
+        text = await transcribe(c)
+      } catch (e) {
+        // A hiccup on the voice service: try the same recording once more, so nothing has to be said twice.
+        if (!(e instanceof WhisperError) || !RETRY_CODES.has(e.code)) throw e
+        await new Promise((r) => setTimeout(r, 1200))
+        if (!mounted.current) return
+        text = await transcribe(c)
+      }
       if (!mounted.current) return
       if (text) append(text)
       else toast('No speech detected. Try again closer to the mic.')
@@ -249,7 +258,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       const code = e instanceof WhisperError ? e.code : 'STOP'
       const stage = ['STOP','EMPTY_CLIP','BAD_HEADER'].includes(code) ? 'Recording failed' : 'Transcription failed'
       useDevice.current = true
-      toast(`${stage} (${code}). Tap to repeat with phone voice.`, 'warning')
+      toast(stage === 'Recording failed' ? `Recording failed (${code}). Tap the mic to try again with phone voice.` : `The voice service didn’t answer (${code}). Tap the mic to say it again; phone voice will listen.`, 'warning')
     } finally {
       if (mounted.current) setClipPhase('idle')
     }
@@ -512,6 +521,9 @@ function MissionReady({ mission, day, isTomorrow, tomorrow, morningTime, onClose
 }
 
 // ─── Screen ───────────────────────────────────────────────────────────────────
+
+/** Voice-service errors worth one automatic retry with the same recording. */
+const RETRY_CODES = new Set(['UPSTREAM', 'BUSY', 'NETWORK', 'TIMEOUT', 'UPSTREAM_TIMEOUT', 'SERVER', 'BAD_RESPONSE', 'HTTP_502', 'HTTP_503', 'HTTP_504'])
 
 export default function NightScreen({ state, time, streak, onAddManual, onOpenProgress, onGoToday }: { state: AppState; time: Date; streak: number; onAddManual: () => void; onOpenProgress: () => void; onGoToday: (tomorrow: boolean) => void }) {
   const [loading, setLoading] = useState(false)
