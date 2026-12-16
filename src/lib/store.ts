@@ -195,9 +195,17 @@ export function emptyDay(date: string): DayRecord {
   return { date, tasks: [], focusMinutes: 0 }
 }
 
-function ensureDay(state: AppState, date: string): DayRecord {
-  if (!state.days[date]) state.days[date] = emptyDay(date)
-  return state.days[date]
+// Only the dates an action touches need mutable task copies.
+const edits = new WeakMap<AppState, Set<string>>()
+function ensureDay(draft: AppState, date: string): DayRecord {
+  const touched = edits.get(draft)
+  if (touched && !touched.has(date)) {
+    if (!touched.size) draft.days = {...draft.days}
+    touched.add(date)
+    const day = draft.days[date]
+    if (day) draft.days[date] = {...day, tasks:day.tasks.map(t=>({...t}))}
+  }
+  return draft.days[date] ??= emptyDay(date)
 }
 
 const SECTION_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2 }
@@ -256,16 +264,22 @@ export function validBackup(data: any): boolean {
     if (Object.hasOwnProperty.call(DEFAULT_SETTINGS,k) && typeof v !== typeof DEFAULT_SETTINGS[k as keyof Settings]) return false
     if (['captureOpensAt','morningTime','reminderTime'].includes(k) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) return false
   }
+  if (data.version === 2 && (typeof data.onboarded !== 'boolean' || typeof data.settings.aiEnabled !== 'boolean' || typeof data.draft !== 'string' || !record(data.badges))) return false
+  if (data.settings.inputMode && !['Voice','Text'].includes(data.settings.inputMode)) return false
+  if (data.settings.voiceEngine && !['device','whisper'].includes(data.settings.voiceEngine)) return false
   if (data.settings.theme && !['dark','light','system'].includes(data.settings.theme)) return false
   if (data.settings.profile && !sanitizeProfile(data.settings.profile)) return false
   if (data.draft !== undefined && typeof data.draft !== 'string') return false
   for (const list of [data.parked,data.frozenDates]) if (list !== undefined && (!Array.isArray(list) || list.some(x=>typeof x !== 'string'))) return false
   for (const [date,day] of Object.entries<any>(data.days)) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || !Array.isArray(day?.tasks)) return false
+    if (day.date !== undefined && day.date !== date) return false
+    if (day.thought !== undefined && typeof day.thought !== 'string') return false
+    if (day.letGo !== undefined && (!Array.isArray(day.letGo) || day.letGo.some((v:unknown)=>typeof v !== 'string'))) return false
     const ids = new Set<string>()
     for (const t of day.tasks) {
       if (typeof t?.id !== 'string' || !t.id || ids.has(t.id) || typeof t.text !== 'string' || !t.text.trim() ||
-          !['high','medium','low'].includes(t.priority) || !Number.isFinite(t.minutes) || typeof t.done !== 'boolean') return false
+          !['high','medium','low'].includes(t.priority) || !Number.isFinite(t.minutes) || t.minutes < 5 || t.minutes > 240 || typeof t.done !== 'boolean') return false
       ids.add(t.id)
     }
   }
@@ -346,7 +360,7 @@ function sanitizeState(raw: any): AppState {
   return {
     ...base,
     days,
-    parked: Array.isArray(raw.parked) ? raw.parked.filter((x: unknown) => typeof x === 'string').slice(0, 30) : [],
+    parked: Array.isArray(raw.parked) ? raw.parked.filter((x: unknown) => typeof x === 'string') : [],
     draft: typeof raw.draft === 'string' ? raw.draft : '',
     freezes: Math.min(2, Math.max(0, Number(raw.freezes ?? 1))),
     frozenDates: Array.isArray(raw.frozenDates) ? raw.frozenDates.filter((x: unknown) => typeof x === 'string') : [],
@@ -391,13 +405,14 @@ function migrateV1(): AppState | null {
     }
     if (oldDraft) state.draft = oldDraft
     state.onboarded = true
+    for (const day of Object.values(state.days)) reconcileDay(day)
     persist(state)
     void flushStorage().then(ok => {
       if (ok) for (const k of ['morningTasks','appSettings','nightEntryThought','nightEntryDate','missionCompleteDate','progressStats']) localStorage.removeItem(k)
     })
     return state
   } catch {
-    return null
+    throw new Error('Legacy storage could not be read')
   }
 }
 
@@ -428,9 +443,12 @@ export function getState(): AppState {
 
 function update(fn: (draft: AppState) => void) {
   if (replacing) return
-  const draft: AppState = JSON.parse(JSON.stringify(state))
+  const draft: AppState = {...state}
+  const dates = new Set<string>()
+  edits.set(draft,dates)
   fn(draft)
-  for (const day of Object.values(draft.days)) reconcileDay(day)
+  edits.delete(draft)
+  for (const date of dates) reconcileDay(draft.days[date])
   commit(draft)
 }
 
@@ -602,7 +620,7 @@ export const actions = {
     if (replacing || JSON.stringify(state.days[date]?.tasks) !== snapshot) return false
     const byId = new Map(tasks.map(t=>[t.id,t.minutes]))
     update(d=>{
-      for (const t of d.days[date].tasks) {
+      for (const t of ensureDay(d,date).tasks) {
         const minutes = byId.get(t.id)
         if (t.done || t.fixedTime || t.firm || t.priority==='high' || !minutes || !Number.isInteger(minutes) || minutes < 5 || minutes >= t.minutes) continue
         t.beforeTrim ??= t.minutes
@@ -614,7 +632,7 @@ export const actions = {
 
   undoTrim(date:string) {
     update(d=>{
-      for (const t of d.days[date].tasks) {
+      for (const t of ensureDay(d,date).tasks) {
         if (t.beforeTrim === undefined) continue
         t.minutes = t.beforeTrim
         delete t.beforeTrim
@@ -632,9 +650,10 @@ export const actions = {
     update((d) => {
       const day = ensureDay(d, targetDate)
       // Tasks already on that day (added by hand or moved there) are always kept.
-      const existing = new Set(day.tasks.map((t) => t.text.toLowerCase()))
+      const identity = (t:Task) => JSON.stringify([t.text.toLowerCase(),t.when ?? ''])
+      const existing = new Set(day.tasks.map(identity))
       const added = payload.tasks.filter(t => {
-        const key = t.text.toLowerCase()
+        const key = identity(t)
         if (existing.has(key)) return false
         existing.add(key)
         return true
@@ -654,7 +673,7 @@ export const actions = {
         day.oneThingDone = false
         day.quote = payload.quote
       }
-      const urgent = added.find(t => t.critical)
+      const urgent = existing.size > added.length ? added.find(t => t.critical) : undefined
       reconcileDay(day, urgent?.id)
       if (day.oneThingId && day.oneThingId === payload.oneThingId) day.quote = payload.quote
       // The one thing leads the queue; after that the order is the user's to change.
@@ -669,7 +688,7 @@ export const actions = {
       // Tasks the user placed on a later date go quietly onto that day's list.
       for (const item of payload.later ?? []) {
         const future = ensureDay(d, item.date)
-        if (!future.tasks.some((t) => t.text.toLowerCase() === item.task.text.toLowerCase())) future.tasks.push(item.task)
+        if (!future.tasks.some(t => identity(t) === identity(item.task))) future.tasks.push(item.task)
       }
       ensureDay(d, capturedOn).capturedAt = now().getTime()
       d.draft = ''
@@ -696,7 +715,7 @@ export const actions = {
   resolveCarry(today: string, from: string, carryIds: string[]) {
     update((d) => {
       const day = ensureDay(d, today)
-      const prev = d.days[from]
+      const prev = d.days[from] && ensureDay(d,from)
       if (prev) {
         const moving = prev.tasks.filter((t) => carryIds.includes(t.id))
         prev.tasks = prev.tasks.filter((t) => !carryIds.includes(t.id))
@@ -711,13 +730,13 @@ export const actions = {
     const clean = text.trim().slice(0, 160)
     if (!clean) return
     update((d) => {
-      d.parked = [...d.parked, clean].slice(-30)
+      d.parked = [...d.parked, clean]
     })
   },
 
   unpark(index: number) {
     update((d) => {
-      d.parked.splice(index, 1)
+      d.parked = d.parked.filter((_,i)=>i!==index)
     })
   },
 

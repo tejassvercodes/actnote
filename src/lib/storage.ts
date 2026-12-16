@@ -43,14 +43,19 @@ export async function restoreStorage() {
 async function drain(): Promise<boolean> {
   while (pending !== undefined) {
     const value = pending
-    try {
-      if (mirrorFailed) {
-        localStorage.setItem(key,value)
-        mirrorFailed = false
-      }
-      if (native) await Preferences.set({key,value})
-      if (pending === value) pending = undefined
-    } catch {
+    let failed = false
+    if (mirrorFailed) {
+      try { localStorage.setItem(key,value); mirrorFailed = false }
+      catch { failed = true }
+    }
+    // A full WebView quota must never block the independent Android write.
+    if (native) {
+      try { await Preferences.set({key,value}) }
+      catch { failed = true }
+    }
+    if (pending !== value) continue
+    if (!failed) pending = undefined
+    else {
       warn()
       clearTimeout(retry)
       retry = setTimeout(() => void flushStorage(), env.storageRetryMs)

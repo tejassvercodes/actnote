@@ -1,6 +1,4 @@
-// Talks to Groq's chat API. Used by the AI server, and by the app itself when it
-// has a key (test builds, or a key the user pasted in Settings).
-
+// Only the Worker calls Groq. The client shares the safe error type.
 import type { ChatMessage } from './types'
 
 export class AIError extends Error {

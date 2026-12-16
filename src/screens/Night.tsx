@@ -519,7 +519,7 @@ function MissionReady({ mission, day, isTomorrow, tomorrow, morningTime, onClose
           </div>
         )}
         {isTomorrow && (
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Add a line for morning-you (optional)" aria-label="A line for your morning self" className="mt-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3 text-[14px] text-ink outline-none focus:border-accent" />
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Optional morning note" aria-label="A line for your morning self" className="mt-4 w-full rounded-2xl border border-line bg-surface-alt px-4 py-3 text-[14px] text-ink outline-none focus:border-accent" />
         )}
         <p className="mt-3 text-[11.5px] text-dim">{mission.usedAI ? '✨ Planned by AI' : mission.fallbackReason ? `On device · ${mission.fallbackReason}` : 'On device · AI off'}</p>
         {mission.usedAI && <ReportSuggestion/>}
@@ -559,9 +559,15 @@ export default function NightScreen({ state, time, streak, onAddManual, onOpenPr
     setLoading(true)
     // With the lock off the mic is always there, so every new dump adds to what exists.
     const merge = planned && (adding || !lockOn)
-    const result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time), { profile: state.settings.profile, learning: state.learning, existing: day?.tasks })
-    setLoading(false)
-    if (generation !== dataGeneration() || getState().draft !== state.draft || JSON.stringify(getState().parked) !== JSON.stringify(state.parked)) {
+    let result: Mission
+    try {
+      result = await generateMission(thought, buildPlanContext(state, target, capturedOn, time), { profile: state.settings.profile, learning: state.learning, existing: day?.tasks })
+    } catch {
+      toast('Could not plan. Your draft is still here. Try again.', 'error')
+      return
+    } finally { setLoading(false) }
+    if (generation !== dataGeneration()) return
+    if (getState().draft !== state.draft || JSON.stringify(getState().parked) !== JSON.stringify(state.parked)) {
       toast('Draft changed. Generate again to include your latest edits.', 'warning')
       return
     }
