@@ -4,12 +4,13 @@ import '@fontsource-variable/outfit'
 import '@fontsource-variable/dm-sans'
 import './index.css'
 import './glass.css'
-import { restoreStorage } from './lib/storage'
+import { flushStorage, restoreStorage } from './lib/storage'
 
 // Saved data is read from native storage before the app (and its store) loads,
 // so the first frame already shows the user's own tasks.
+document.addEventListener('visibilitychange', () => { void flushStorage() })
+window.addEventListener('pagehide', () => { void flushStorage() })
 restoreStorage()
-  .catch(() => undefined)
   .then(() => import('./App'))
   .then(({ default: App }) => {
     ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -17,4 +18,12 @@ restoreStorage()
         <App />
       </React.StrictMode>,
     )
+  })
+  .catch(() => {
+    const root = document.getElementById('root')!
+    root.textContent = 'ActNote could not open your data. Check storage and try again. '
+    const retry = document.createElement('button')
+    retry.textContent = 'Retry'
+    retry.onclick = () => location.reload()
+    root.append(retry)
   })

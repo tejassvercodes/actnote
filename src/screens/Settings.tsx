@@ -133,12 +133,12 @@ export default function SettingsScreen({ state }: { state: AppState }) {
     }
   }
 
-  const doImport = () => {
-    if (actions.importData(importText)) {
+  const doImport = async () => {
+    if (await actions.importData(importText)) {
       toast('Backup restored', 'success')
       setImportText('')
       setSheet(null)
-    } else toast('That doesn’t look like a ActNote backup', 'error')
+    } else toast('Restore failed. Check the backup and free space.', 'error')
   }
 
   const mode = getAIMode()
@@ -342,8 +342,8 @@ export default function SettingsScreen({ state }: { state: AppState }) {
             full
             size="lg"
             variant="danger"
-            onClick={() => {
-              actions.deleteEverything()
+            onClick={async () => {
+              if (!await actions.deleteEverything()) return toast('Deletion failed. Please retry.', 'error')
               setSheet(null)
             }}
           >

@@ -1,109 +1,89 @@
-// Where ActNote keeps its data.
-//
-// On Android the source of truth is Capacitor Preferences (the app's own
-// SharedPreferences file). Android never clears it to free space, and it is the
-// only thing included in the user's Google backup (see
-// android/app/src/main/res/xml/data_extraction_rules.xml).
-//
-// The WebView's localStorage is kept as a synchronous mirror so the rest of the
-// app can read without awaiting. On every start, `restoreStorage()` copies the
-// native copy back into the mirror before the app renders. In the browser
-// preview there is no native layer and localStorage is used on its own.
-
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 
 const native = Capacitor.isNativePlatform()
+const key = 'nightnote.v2'
+let revision = 0
+let pending: string | undefined
+let writing: Promise<boolean> | undefined
+let retry: ReturnType<typeof setTimeout> | undefined
+let mirrorFailed = false
 
-/** Keys that live in native storage. Anything else stays in the WebView only. */
-const DURABLE_KEYS = ['nightnote.v2'] as const
-export type DurableKey = (typeof DURABLE_KEYS)[number]
-
-function readLocal(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
+function warn() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nn-toast', {detail: {
+    message: 'Save incomplete. Keep ActNote open and check available storage.', type:'error'
+  }}))
 }
 
-function writeLocal(key: string, value: string | null) {
+export function savedRevision(value: string | null) {
+  if (value === null) return -1
   try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-  } catch (e) {
-    console.error('ActNote: could not write to WebView storage', e)
-  }
+    const data = JSON.parse(value)
+    if (!data?.days || typeof data.days !== 'object' || Array.isArray(data.days)) return -2
+    return Number.isSafeInteger(data.revision) && data.revision >= 0 ? data.revision : 0
+  } catch { return -2 }
 }
 
-/**
- * Call once before the app renders. Native data wins; if native storage is still
- * empty (first launch after this update), the existing WebView data is copied
- * into it, so nobody loses their streak.
- */
-export async function restoreStorage(): Promise<void> {
-  if (!native) return
-  for (const key of DURABLE_KEYS) {
+// Do not start a fresh store over unreadable data.
+export async function restoreStorage() {
+  const local = localStorage.getItem(key)
+  const remote = native ? (await Preferences.get({key})).value : null
+  const a = savedRevision(local), b = savedRevision(remote)
+  if (Math.max(a,b) < 0 && (local !== null || remote !== null)) throw new Error('Unreadable storage')
+  revision = Math.max(0,a,b)
+  if (remote !== null && b >= a && b >= 0 && remote !== local) localStorage.setItem(key,remote)
+  if (native && a > b && local !== null) {
+    pending = local
+    await flushStorage()
+  }
+  localStorage.removeItem('GROQ_API_KEY')
+}
+
+async function drain(): Promise<boolean> {
+  while (pending !== undefined) {
+    const value = pending
     try {
-      const { value } = await Preferences.get({ key })
-      if (value !== null) writeLocal(key, value)
-      else {
-        const local = readLocal(key)
-        if (local !== null) await Preferences.set({ key, value: local })
+      if (mirrorFailed) {
+        localStorage.setItem(key,value)
+        mirrorFailed = false
       }
-    } catch (e) {
-      // Fall back to whatever the WebView has; the next save retries native.
-      console.error('ActNote: could not read native storage', e)
+      if (native) await Preferences.set({key,value})
+      if (pending === value) pending = undefined
+    } catch {
+      warn()
+      clearTimeout(retry)
+      retry = setTimeout(() => void flushStorage(), 5000)
+      return false
     }
   }
+  return true
 }
 
-// Native writes run one at a time, and only the newest value of each key is
-// written, so fast edits never land out of order.
-const pending = new Map<string, string | null>()
-let flushing: Promise<void> | null = null
-
-async function flush(): Promise<void> {
-  while (pending.size) {
-    const [key, value] = pending.entries().next().value as [string, string | null]
-    pending.delete(key)
-    try {
-      if (value === null) await Preferences.remove({ key })
-      else await Preferences.set({ key, value })
-    } catch (e) {
-      console.error('ActNote: could not save to native storage', e)
-    }
+export async function flushStorage(): Promise<boolean> {
+  while (pending !== undefined) {
+    writing ??= drain().finally(() => { writing = undefined })
+    if (!await writing) return false
   }
-  flushing = null
+  return true
 }
 
-/** Save a durable value: instantly to the mirror, and to native storage in the background. */
-export function persist(key: DurableKey, value: string | null) {
-  writeLocal(key, value)
-  if (!native) return
-  pending.set(key, value)
-  flushing ??= flush()
+export function persist(data: object) {
+  const value = JSON.stringify({...data,revision:++revision})
+  try { localStorage.setItem(key,value); mirrorFailed = false }
+  catch { mirrorFailed = true; warn() }
+  pending = value
+  void flushStorage()
 }
 
-/** Resolves once every queued native write has finished (used before the app goes to the background). */
-export function flushStorage(): Promise<void> {
-  return flushing ?? Promise.resolve()
-}
-
-/** Wipes everything ActNote stored, native and WebView. */
-export async function clearAllStorage(): Promise<void> {
-  pending.clear()
-  try {
-    localStorage.clear()
-    sessionStorage.clear()
-  } catch {
-    /* storage unavailable */
-  }
+export async function clearAllStorage() {
+  if (writing) await writing
+  clearTimeout(retry)
+  pending = undefined
   if (native) {
-    try {
-      await Preferences.clear()
-    } catch (e) {
-      console.error('ActNote: could not clear native storage', e)
-    }
+    await Preferences.clear()
+    if ((await Preferences.get({key})).value !== null) throw new Error('Delete incomplete')
   }
+  localStorage.clear()
+  sessionStorage.clear()
+  if (localStorage.getItem(key) !== null) throw new Error('Delete incomplete')
 }

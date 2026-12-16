@@ -1,4 +1,4 @@
-import { clearAllStorage, persist } from './storage'
+import { clearAllStorage, flushStorage, persist } from './storage'
 import { useSyncExternalStore } from 'react'
 import { addDays, logicalKey, now } from './dates'
 import { computeStreak, isActiveDay } from './insights'
@@ -128,7 +128,8 @@ const MIGRATIONS: Record<number, (raw: any) => any> = {
 }
 
 function migrate(raw: any): any {
-  let version = Number(raw?.version) || 1
+  let version = raw?.version ?? 1
+  if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error('Unsupported version')
   while (version < SCHEMA_VERSION) {
     const step = MIGRATIONS[version + 1]
     if (step) raw = step(raw)
@@ -241,6 +242,29 @@ function sanitizeTask(raw: any): Task | null {
   }
 }
 
+const record = (v: any) => !!v && typeof v === 'object' && !Array.isArray(v)
+export function validBackup(data: any): boolean {
+  if (!record(data) || !record(data.days) || !record(data.settings) || ![1,2].includes(data.version)) return false
+  for (const [k,v] of Object.entries(data.settings)) {
+    if (Object.hasOwnProperty.call(DEFAULT_SETTINGS,k) && typeof v !== typeof DEFAULT_SETTINGS[k as keyof Settings]) return false
+    if (['captureOpensAt','morningTime','reminderTime'].includes(k) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) return false
+  }
+  if (data.settings.theme && !['dark','light','system'].includes(data.settings.theme)) return false
+  if (data.settings.profile && !sanitizeProfile(data.settings.profile)) return false
+  if (data.draft !== undefined && typeof data.draft !== 'string') return false
+  for (const list of [data.parked,data.frozenDates]) if (list !== undefined && (!Array.isArray(list) || list.some(x=>typeof x !== 'string'))) return false
+  for (const [date,day] of Object.entries<any>(data.days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date || !Array.isArray(day?.tasks)) return false
+    const ids = new Set<string>()
+    for (const t of day.tasks) {
+      if (typeof t?.id !== 'string' || !t.id || ids.has(t.id) || typeof t.text !== 'string' || !t.text.trim() ||
+          !['high','medium','low'].includes(t.priority) || !Number.isFinite(t.minutes) || typeof t.done !== 'boolean') return false
+      ids.add(t.id)
+    }
+  }
+  return true
+}
+
 function sanitizeState(raw: any): AppState {
   const base = freshState()
   if (!raw || typeof raw !== 'object') return base
@@ -317,9 +341,10 @@ function migrateV1(): AppState | null {
     }
     if (oldDraft) state.draft = oldDraft
     state.onboarded = true
-    ;['morningTasks', 'appSettings', 'nightEntryThought', 'nightEntryDate', 'missionCompleteDate', 'progressStats'].forEach(
-      (k) => localStorage.removeItem(k),
-    )
+    persist(state)
+    void flushStorage().then(ok => {
+      if (ok) for (const k of ['morningTasks','appSettings','nightEntryThought','nightEntryDate','missionCompleteDate','progressStats']) localStorage.removeItem(k)
+    })
     return state
   } catch {
     return null
@@ -327,12 +352,9 @@ function migrateV1(): AppState | null {
 }
 
 function load(): AppState {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    if (stored) return sanitizeState(migrate(JSON.parse(stored)))
-  } catch (e) {
-    console.error('ActNote: could not read saved data', e)
-  }
+  if (typeof localStorage === 'undefined') return freshState()
+  const stored = localStorage.getItem(STORAGE_KEY)
+  if (stored) return sanitizeState(migrate(JSON.parse(stored)))
   return migrateV1() ?? freshState()
 }
 
@@ -341,9 +363,12 @@ function load(): AppState {
 let state: AppState = load()
 const listeners = new Set<() => void>()
 
+let replacing = false
+let generation = 0
+export const dataGeneration = () => generation
 function commit(next: AppState) {
   state = next
-  persist(STORAGE_KEY, JSON.stringify(state))
+  persist(state)
   listeners.forEach((l) => l())
 }
 
@@ -352,6 +377,7 @@ export function getState(): AppState {
 }
 
 function update(fn: (draft: AppState) => void) {
+  if (replacing) return
   const draft: AppState = JSON.parse(JSON.stringify(state))
   fn(draft)
   commit(draft)
@@ -641,27 +667,44 @@ export const actions = {
     })
   },
 
-  deleteEverything() {
-    // Clear first, then save the empty state so the next launch starts fresh.
-    void clearAllStorage().then(() => commit(freshState()))
-    state = freshState()
-    listeners.forEach((l) => l())
+  async deleteEverything() {
+    if (replacing) return false
+    replacing = true
+    generation++
+    try {
+      await clearAllStorage()
+      state = freshState()
+      listeners.forEach(l => l())
+      return true
+    } catch { return false }
+    finally { replacing = false }
   },
 
   exportData(): string {
     return JSON.stringify({ app: 'ActNote', exportedAt: new Date().toISOString(), data: state }, null, 2)
   },
 
-  importData(json: string): boolean {
+  async importData(json: string) {
+    if (replacing) return false
+    replacing = true
     try {
       const parsed = JSON.parse(json)
-      // Backups made before the rename say 'NightNote'.
-      const data = parsed?.app === 'ActNote' || parsed?.app === 'NightNote' ? parsed.data : parsed
-      if (!data || typeof data !== 'object' || typeof data.days !== 'object') return false
-      commit({ ...sanitizeState(migrate(data)), onboarded: true })
+      if (parsed.app && !['ActNote','NightNote'].includes(parsed.app)) return false
+      const data = parsed.app ? parsed.data : parsed
+      if (!validBackup(data)) return false
+      const next = { ...sanitizeState(migrate(data)), onboarded: true }
+      generation++
+      persist(next)
+      if (!await flushStorage()) {
+        persist(state)
+        await flushStorage()
+        return false
+      }
+      state = next
+      listeners.forEach(l => l())
       return true
     } catch {
       return false
-    }
+    } finally { replacing = false }
   },
 }
