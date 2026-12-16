@@ -16,3 +16,15 @@ it('never retries a valid response based on priority',async()=>{
  await generateMission('Call Alex',ctx)
  expect(send).toHaveBeenCalledTimes(1)
 })
+
+it('uses the same exam preparation evidence online as offline',async()=>{
+ const send=vi.fn().mockResolvedValueOnce(Response.json({result:{tasks:[{text:'Study calculus',stakes:'medium'}],inventory:[{kind:'task'}],letGo:[]}}))
+ vi.stubGlobal('fetch',send)
+ const result=await generateMission('Quiz on Friday, study calculus',ctx)
+ expect(result.tasks[0].firm).toBe(true)
+})
+it('keeps routine organising low when no cost is reported',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({result:{tasks:[{text:'Organize stationery',stakes:'medium'}],inventory:[{kind:'task'}],letGo:[]}})))
+ const result=await generateMission('Organize stationery',ctx)
+ expect(result.tasks[0].priority).toBe('low')
+})

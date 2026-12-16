@@ -9,7 +9,7 @@ type Scenario = (typeof data.scenarios)[number] & { high?: string[]; notHigh?: s
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export async function runEval(ids?: number[], gapMs = 8500) {
+export async function runEval(ids?: number[], gapMs = 7000) {
   const night = new Date(2026, 11, 16)
   night.setHours(21, 30, 0, 0)
   const tomorrow = new Date(night)
@@ -20,7 +20,13 @@ export async function runEval(ids?: number[], gapMs = 8500) {
     const raw = (data.people as Record<string, any>)[sc.who]
     const profile = raw ? { ...raw, updatedAt: Date.now() } : undefined
     const state: any = { version: 2, days: {}, parked: [], draft: '', freezes: 1, frozenDates: [], lastFreezeAwardStreak: 0, badges: {}, onboarded: true, settings: { daytimeLock: true, profile } }
-    const m = await generateMission(sc.dump, buildPlanContext(state, key(tomorrow), key(night), night), { profile })
+    const request = () => generateMission(sc.dump, buildPlanContext(state, key(tomorrow), key(night), night), { profile })
+    let m = await request()
+    for (let retry=1; retry<=2 && !m.usedAI && ['Connection failed','AI timed out','AI busy','Network request limit'].includes(m.fallbackReason ?? ''); retry++) {
+      console.warn('Transport retry',sc.id,retry)
+      await wait(Math.max(7500,gapMs)*retry)
+      m = await request()
+    }
     const find = (k: string) => m.tasks.filter((t) => t.text.toLowerCase().includes(k))
     const sec = (k: string) => find(k).map((t) => t.priority)
     const fails: string[] = m.usedAI ? [] : ['No live AI response']

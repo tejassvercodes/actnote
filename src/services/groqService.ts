@@ -184,6 +184,16 @@ function dueFrom(part: string, ctx?: PlanContext): number | null | undefined {
   return undefined
 }
 
+function attachPreparation(signals: Signals, previous: string | undefined, part: string, ctx?: PlanContext) {
+    // Adjacent exam and revision clauses describe an event and its preparation.
+    // Keep the event pinned and make the preparation actionable on the plan day.
+    if (previous && !WORRY.test(previous) && /\b(?:exam|test|quiz)\b/i.test(previous) && /\b(?:study|revise|review (?:notes|formulas|chapters?)|practi[cs]e (?:problems|questions))\b/i.test(part) && !signals.fixedTime && !signals.optional) {
+      signals.stakes = 'high'
+      signals.area = 'study'
+      signals.dueIn ??= dueFrom(previous, ctx) ?? null
+    }
+}
+
 export function planLocally(thought: string, ctx?: PlanContext, local: LocalRanking = {}): Mission {
   const parts = thought
     .replace(/\b(?:on )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+(?:actually|sorry|make that)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,'on $2')
@@ -226,14 +236,7 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     const signals = signalsFromText(part, pushedFor(text, ctx))
     const due = dueFrom(part, ctx)
     if (due !== undefined) signals.dueIn = due
-    // Adjacent exam and revision clauses describe an event and its preparation.
-    // Keep the event pinned and make the preparation actionable on the plan day.
-    const previous = parts[index - 1]
-    if (previous && !WORRY.test(previous) && /\b(?:exam|test|quiz)\b/i.test(previous) && /\b(?:study|revise|review (?:notes|formulas|chapters?)|practi[cs]e (?:problems|questions))\b/i.test(part) && !signals.fixedTime && !signals.optional) {
-      signals.stakes = 'high'
-      signals.area = 'study'
-      signals.dueIn ??= dueFrom(previous, ctx) ?? null
-    }
+    attachPreparation(signals,parts[index - 1],part,ctx)
     const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part), area: signals.area }
     if (!offset && !task.when && ctx && signals.dueIn !== null && signals.dueIn > 0 && signals.dueIn < ctx.calendar.length) {
       task.when = `due ${weekdayOf(ctx, signals.dueIn)}`
@@ -427,11 +430,18 @@ function readMission(parsed: any, thought: string, ctx: PlanContext, local: Loca
     const dayOffset = offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx))
     // The deadline, counted from the plan day, decides urgency.
     // Their own words win: "due tomorrow" said on Wednesday night is the plan day, whatever the model counted.
-    const said = dueFrom(quoteFor(task, thought) ?? '', ctx)
+    const clause = quoteFor(task, thought)
+    const said = dueFrom(clause ?? '', ctx)
     const dueOffset = said !== undefined && said !== null ? said : offsetForDay(r?.dueDay, 0, ctx)
     // Their words set the date, so the tile's label must agree: due on the plan day needs no "due" label.
     if (said !== undefined && said !== null && task.when?.startsWith('due ')) task.when = said > 0 ? `due ${weekdayOf(ctx, said)}` : undefined
     const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset - dayOffset, pushedFor(task.text, ctx))
+    if (!dayOffset && clause) {
+      const clauses = thought.split(/[\n;.!?,]+/).map(s=>s.trim())
+      attachPreparation(signals,clauses[clauses.indexOf(clause)-1],clause,ctx)
+      const explicit = signalsFromText(clause)
+      if (explicit.stakes === 'low' && signals.stakes === 'medium' && !signals.others && signals.dueIn === null && !signals.fixedTime && !signals.stressed) signals.stakes = 'low'
+    }
     task.area = signals.area
     task.fixedTime = signals.fixedTime || undefined
     // A deadline on a later day shows on the tile even if the model forgot the label.
