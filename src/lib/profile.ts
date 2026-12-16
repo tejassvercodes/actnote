@@ -16,7 +16,7 @@ export interface PriorityProfile {
   regrets: Regret[]
   /** How to break a close call between two tasks. */
   dayStyle: DayStyle
-  /** Hours they can usually plan in a day, appointments included. */
+  /** Flexible hours they can plan outside appointments and other commitments. */
   dailyHours: PlanHours
   updatedAt: number
 }

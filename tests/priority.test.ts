@@ -155,6 +155,12 @@ describe('research rules', () => {
     expect(cell(p)).toBe('exam/swathi/gym/exam')
   })
 
+  it('a health-first person keeps a short walk even when a big task fills the day', () => {
+    const profile = { focus: ['health', 'family'] as LifeArea[], regrets: ['health' as const], dayStyle: 'quick' as const }
+    const p = plan([['ppt', 'work', 120, 'high', 0], ['walk', 'health', 30, 'low']], { profile, budget: 120 })
+    expect(p.tasks.find((t) => t.id === 'walk')!.priority).toBe('medium')
+  })
+
   it('explains each High in 48 characters or fewer', () => {
     const profile = { focus: ['study'] as LifeArea[], regrets: ['deadlines' as const], dayStyle: 'hardest' as const }
     const p = plan([['A', 'study', 60, 'high', 0]], { profile, budget: 120 })

@@ -168,6 +168,8 @@ function whenFrom(text: string): string | undefined {
 function dayOffsetFrom(text: string, ctx?: PlanContext): number {
   if (!ctx) return 0
   const lower = text.toLowerCase()
+  // A deadline or a preparation target is distinct from the day work happens.
+  if (/\b(?:due|deadline|last date|prepare for|study for|revise for)\b/.test(lower)) return 0
   if (/\bday after tomorrow\b/.test(lower)) return ctx.isToday ? 2 : 1
   const m = /\b(?:on|this|next)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(lower)
   if (!m) return 0
@@ -180,10 +182,12 @@ function dayOffsetFrom(text: string, ctx?: PlanContext): number {
 export interface LocalRanking {
   profile?: PriorityProfile
   learning?: Learning
+  existing?: readonly Task[]
 }
 
-const FRAGMENT = /^(?:(?:it|it's|its|this|that|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+|was\s+)?(?:due\b|expires?\b|waiting\b|in the morning\b|tonight\b|tomorrow\b|last date\b|at \d|by \d|before \d|huge\b|urgent\b|important\b)/i
-const DEADLINE_TAIL = /[\s,]*(?:(?:it'?s|it is|which is)\s+)?(?:due|last date|deadline)\b.*$/i
+const DEPENDENCY = /^(?:the |my |our )?(?:client|customer|supplier|team|manager|boss|teacher|colleague|customers|clients) (?:is |are |has been )?waiting\b/i
+const FRAGMENT = /^(?:(?:her|his|their|our|the)\s+\w+\s+is\s+(?:on\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|tonight|next)\b)|^(?:(?:it|it's|its|this|that|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+|was\s+)?(?:has run out\b|due\b|expires?\b|waiting\b|in the morning\b|tonight\b|tomorrow\b|last date\b|at \d|by \d|before \d|huge\b|urgent\b|important\b)/i
+const DEADLINE_TAIL = /[\s,]+(?:(?:it'?s|it is|which is|is)\s+)?(?:due|last date|deadline)\b.*$/i
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
 /** Days from the plan day to a deadline the words name, for the offline planner. */
@@ -191,7 +195,10 @@ function dueFrom(part: string, ctx?: PlanContext): number | null | undefined {
   const t = part.toLowerCase()
   // Planning at night for tomorrow: "tomorrow" is the plan day itself.
   const shift = ctx && !ctx.isToday ? 1 : 0
+  if (/\b(overdue|past due|due yesterday)\b/.test(t)) return -1 - shift
+  if (/\bday after tomorrow\b/.test(t)) return 2 - shift
   if (/\b(tomorrow|tmrw|tmr|tmrow)\b/.test(t)) return 1 - shift
+  // "Tonight" said while planning tomorrow means as early as possible: due on the plan day, not overdue.
   if (/\b(today|tonight)\b/.test(t)) return 0
   const inDays = /\bin (\d{1,2}) days?\b/.exec(t)
   if (inDays) return Math.max(0, Number(inDays[1]) - shift)
@@ -206,12 +213,12 @@ function dueFrom(part: string, ctx?: PlanContext): number | null | undefined {
 export function planLocally(thought: string, ctx?: PlanContext, local: LocalRanking = {}): Mission {
   const parts = thought
     // People dump in comma lists and "and"s: each piece is its own task.
-    .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and|aur|phir|then)\s+/i)
+    .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and(?!\s+\d+\b)|aur|phir|then)\s+/i)
     .map((s) => s.trim())
     .filter((s) => s.length > 2)
     // "it expires tomorrow", "she is waiting", "in the morning": a detail of the task before it, not a task.
     .reduce<string[]>((acc, s) => {
-      if (acc.length && FRAGMENT.test(s)) acc[acc.length - 1] += ', ' + s
+      if (acc.length && (FRAGMENT.test(s) || DEPENDENCY.test(s))) acc[acc.length - 1] += ', ' + s
       else acc.push(s)
       return acc
     }, [])
@@ -222,25 +229,42 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
   const spoken = new Map<string, string>()
   // Only what is already on the plan day is skipped; unfinished work from earlier days that the user names again is planned.
   const known = new Set((ctx?.existing ?? []).map((t) => t.toLowerCase()))
-  const opts = rankingOptions(local)
+  const opts = dayOptions(ctx, local)
 
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     if (WORRY.test(part)) {
       letGo.push(part.charAt(0).toUpperCase() + part.slice(1))
       continue
     }
-    let text = part
+    let text = part.split(', ').filter((detail, i) => i === 0 || !DEPENDENCY.test(detail)).join(', ')
     for (let i = 0; i < 3; i++) text = text.replace(FILLER, '')
     // The deadline is a fact, not part of the task's name: "pay the bill last date tomorrow" → "Pay the bill".
-    text = text.replace(DEADLINE_TAIL, '').replace(/,\s*(?:(?:it|it's|its|this|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+)?(?:expires?|waiting|in the morning|tonight|huge|urgent|important)\b.*$/i, '').trim()
+    text = text.replace(DEADLINE_TAIL, '').replace(/,\s*(?:her|his|their|our|the)\s+\w+\s+is\b.*$/i, '').replace(/,\s*(?:(?:it|it's|its|this|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+)?(?:has run out|expires?|waiting|in the morning|tonight|huge|urgent|important)\b.*$/i, '').trim()
     if (text.length < 3 || known.has(text.toLowerCase())) continue
-    const minutes = QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
+    known.add(text.toLowerCase())
+    const stated = /\b(\d{1,3})[ -](?:min(?:ute)?s?|hours?|hrs?)\b/i.exec(text)
+    const minutes = stated && !/\b(?:due|within|in)\s*$/i.test(text.slice(0, stated.index))
+      ? parseDuration(Number(stated[1]) * (/h/i.test(stated[0]) ? 60 : 1))
+      : QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
     const signals = signalsFromText(part, pushedFor(text, ctx))
     const due = dueFrom(part, ctx)
     if (due !== undefined) signals.dueIn = due
+    // Adjacent exam and revision clauses describe an event and its preparation.
+    // Keep the event pinned and make the preparation actionable on the plan day.
+    const previous = parts[index - 1]
+    if (previous && !WORRY.test(previous) && /\b(?:exam|test|quiz)\b/i.test(previous) && /\b(?:study|revise|review (?:notes|formulas|chapters?)|practi[cs]e (?:problems|questions))\b/i.test(part) && !signals.fixedTime && !signals.optional) {
+      signals.stakes = 'high'
+      signals.area = 'study'
+      signals.dueIn ??= dueFrom(previous, ctx) ?? null
+    }
     const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part), area: signals.area }
     const offset = dayOffsetFrom(part, ctx)
+    if (!offset && !task.when && ctx && signals.dueIn !== null && signals.dueIn > 0 && signals.dueIn < ctx.calendar.length) {
+      task.when = `due ${weekdayOf(ctx, signals.dueIn)}`
+    }
     if (offset > 0) {
+      if (signals.dueIn !== null) signals.dueIn -= offset
+      task.fixedTime = signals.fixedTime || undefined
       task.priority = standalonePriority(signals, opts)
       later.push({ dayOffset: offset, task })
     } else {
@@ -249,7 +273,7 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     }
   }
 
-  const plan = planDay(items, { ...opts, budget: ctx ? dayBudget(ctx, local.profile) : undefined })
+  const plan = planDay(items, opts)
   return {
     tasks: withWhy(plan),
     later,
@@ -262,23 +286,39 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
 }
 
 function rankingOptions(local: LocalRanking): Pick<DayOptions, 'profile' | 'learned'> {
-  return { profile: local.profile, learned: (area) => learnedValue(local.learning, area) }
+  const at = Date.now()
+  return { profile: local.profile, learned: (area) => learnedValue(local.learning, area, at) }
 }
 
 /** How many times a task has already been pushed, if it matches unfinished work from earlier days. */
 function pushedFor(text: string, ctx?: PlanContext): number {
-  const lower = text.toLowerCase()
-  return ctx?.pending.find((p) => lower.includes(p.text.toLowerCase()) || p.text.toLowerCase().includes(lower))?.timesPushed ?? 0
+  const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const key = normalize(text)
+  if (!ctx || !key) return 0
+  const exact = ctx.pending.find(p => normalize(p.text) === key)
+  if (exact) return exact.timesPushed
+  // A shared word like “bill” cannot transfer another task's avoidance history.
+  const matches = ctx.pending.filter(p => {
+    const other = normalize(p.text)
+    const [short, long] = key.length <= other.length ? [key, other] : [other, key]
+    return short.includes(' ') && (' ' + long + ' ').includes(' ' + short + ' ')
+  })
+  return matches.length === 1 ? matches[0].timesPushed : 0
 }
 
 /** Minutes of work under the hours they told us they can plan; one or two hours if they skipped the quiz. */
 const DEFAULT_PLAN_MINUTES = 120
 
-/**
- * The minutes the plan day can hold. Starts from the hours they can plan (appointments
- * included), blends in their real pace as history builds up (up to 75% after two
- * weeks), and when planning today, can't exceed what is left of the day.
- */
+function dayOptions(ctx: PlanContext | undefined, local: LocalRanking): DayOptions {
+  return {
+    ...rankingOptions(local),
+    existing: local.existing,
+    budget: ctx ? dayBudget(ctx, local.profile) : undefined,
+    clockMinutes: ctx?.isToday ? ctx.minutesLeftToday : undefined,
+  }
+}
+
+/** Flexible hours only. The engine reserves the actual clock separately. */
 function dayBudget(ctx: PlanContext, profile?: PriorityProfile): number {
   const planned = profile ? profile.dailyHours * 60 : DEFAULT_PLAN_MINUTES
   // Their own words first; real pace takes over slowly (5% per active day, at most 70%,
@@ -290,7 +330,7 @@ function dayBudget(ctx: PlanContext, profile?: PriorityProfile): number {
     usual = Math.round((1 - weight) * planned + weight * real)
   }
   usual = Math.max(30, Math.round(0.5 * planned), usual)
-  return ctx.isToday && ctx.minutesLeftToday !== undefined ? Math.min(usual, ctx.minutesLeftToday) : usual
+  return usual
 }
 
 /** One honest sentence when the day had to be trimmed, with the real numbers. */
@@ -298,9 +338,12 @@ function realityCheck(plan: DayPlan, ctx: PlanContext, profile?: PriorityProfile
   const budget = dayBudget(ctx, profile)
   const fmt = (m: number) => (m < 60 ? `${m} min` : `${Math.round((m / 60) * 10) / 10} h`)
   // Say which limit applied: the clock, their history, or what they told us.
-  const clockLimited = ctx.isToday && ctx.minutesLeftToday === budget
-  const available = clockLimited ? `only about ${fmt(budget)} of today is left` : ctx.capacity && ctx.capacity.days >= 7 ? `you usually manage about ${fmt(budget)}` : profile ? `you said you can plan about ${fmt(budget)}` : `a realistic day holds about ${fmt(budget)}`
-  if (plan.protectedMinutes > budget) return `Your High tasks and appointments alone are ${fmt(plan.protectedMinutes)}, and ${available}. Start with the one thing.`
+  const available = plan.available < budget
+    ? `about ${fmt(plan.available)} is free after existing commitments and time limits`
+    : ctx.capacity && ctx.capacity.days >= 7
+      ? `your estimated capacity is ${fmt(budget)}`
+      : profile ? `you said you can plan about ${fmt(budget)}` : `a realistic day holds about ${fmt(budget)}`
+  if (plan.protectedMinutes > plan.available) return `Your top tasks and urgent deadlines need ${fmt(plan.protectedMinutes)}, and ${available}. Start with the one thing.`
   if (!plan.demoted) return undefined
   return `That’s about ${fmt(plan.total)} of work, and ${available}. I’ve moved ${plan.demoted} task${plan.demoted === 1 ? '' : 's'} to Low so the important ones come first.`
 }
@@ -410,21 +453,24 @@ function readMission(parsed: any, thought: string, ctx: PlanContext, local: Loca
     // Their own words win: "due tomorrow" said on Wednesday night is the plan day, whatever the model counted.
     const said = dueFrom(quoteFor(task, thought) ?? '', ctx)
     const dueOffset = said !== undefined && said !== null ? said : offsetForDay(r?.dueDay, 0, ctx)
-    const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset, pushedFor(task.text, ctx))
+    // Their words set the date, so the tile's label must agree: due on the plan day needs no "due" label.
+    if (said !== undefined && said !== null && task.when?.startsWith('due ')) task.when = said > 0 ? `due ${weekdayOf(ctx, said)}` : undefined
+    const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset - dayOffset, pushedFor(task.text, ctx))
     task.area = signals.area
+    task.fixedTime = signals.fixedTime || undefined
     // A deadline on a later day shows on the tile even if the model forgot the label.
     if (dayOffset === 0 && dueOffset && dueOffset > 0 && !task.when) task.when = `due ${weekdayOf(ctx, dueOffset)}`
     return { task, dayOffset, signals }
   })
 
   const today = mapped.filter((m) => m && m.dayOffset === 0).map((m) => m!)
-  const opts = rankingOptions(local)
+  const opts = dayOptions(ctx, local)
   const later = mapped.filter((m) => m && m.dayOffset > 0).map((m) => {
     m!.task.priority = standalonePriority(m!.signals, opts)
     return { dayOffset: m!.dayOffset, task: m!.task }
   })
 
-  const plan = planDay(today, { ...opts, budget: dayBudget(ctx, local.profile) })
+  const plan = planDay(today, opts)
   const tasks = withWhy(plan)
   const top = tasks.find((t) => t.id === plan.oneThingId)
   const guard = realityCheck(plan, ctx, local.profile)

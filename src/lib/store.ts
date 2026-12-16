@@ -30,6 +30,8 @@ export interface Task {
   why?: string
   /** Due within a day or high stakes when planned: moving it teaches nothing about preferences. */
   firm?: boolean
+  /** Reserved on the clock, outside the flexible time allowance. */
+  fixedTime?: boolean
   /** The last deliberate move's effect on learning, so moving it straight back can undo it. */
   lastMove?: { d: number; at: number }
 }
@@ -233,6 +235,7 @@ function sanitizeTask(raw: any): Task | null {
     focusMinutes: Number(raw.focusMinutes) || undefined,
     area: LIFE_AREAS.includes(raw.area) ? raw.area : undefined,
     why: typeof raw.why === 'string' && raw.why.trim() ? raw.why.trim().slice(0, 60) : undefined,
+    fixedTime: raw.fixedTime === true ? true : undefined,
     firm: raw.firm === true ? true : undefined,
     lastMove: raw.lastMove && Number.isFinite(raw.lastMove.d) && Number.isFinite(raw.lastMove.at) ? { d: raw.lastMove.d, at: raw.lastMove.at } : undefined,
   }

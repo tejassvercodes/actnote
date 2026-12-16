@@ -1,3 +1,4 @@
+import { DAY_ENDS_AT_HOUR, typicalMinutes } from '../lib/priority'
 import type { AppState } from '../lib/store'
 import { addDays, fromKey } from '../lib/dates'
 import type { PlanContext } from '../ai/types'
@@ -5,13 +6,9 @@ import type { PlanContext } from '../ai/types'
 export type { PlanContext }
 
 const CALENDAR_DAYS = 14
-/** Flexible work is planned up to this hour when planning the same day. */
-// Same-day plans stop here (research: 10 PM was too early for students and shift workers).
-const DAY_ENDS_AT_HOUR = 23
-
-/** Minutes from now until the end of the planning day (10 PM), never below zero. */
-function minutesLeft(time: Date): number {
-  const end = new Date(time)
+/** Use the logical target date so 1 AM cannot reopen yesterday's budget. */
+function minutesLeft(time: Date, targetDate: string): number {
+  const end = fromKey(targetDate)
   end.setHours(DAY_ENDS_AT_HOUR, 0, 0, 0)
   return Math.max(0, Math.round((end.getTime() - time.getTime()) / 60000))
 }
@@ -33,18 +30,24 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
 
   // Real throughput over the last four weeks, counting only days the app was really used
   // (a skipped day says nothing about capacity).
-  const history = Object.values(state.days).filter((d) => d.date < capturedOn && d.date >= addDays(capturedOn, -28) && d.tasks.some((t) => t.done))
+  const cutoff = addDays(capturedOn, -28)
+  const history = Object.values(state.days)
+    .filter(d => d.date < capturedOn && d.date >= cutoff)
+    .map(d => ({ date: d.date, tasks: d.tasks.filter(t => !t.fixedTime) }))
+    .filter(d => d.tasks.some(t => t.done))
   let capacity: PlanContext['capacity'] = null
   if (history.length >= 3) {
     const planned = history.reduce((a, d) => a + d.tasks.length, 0)
     const done = history.reduce((a, d) => a + d.tasks.filter((t) => t.done).length, 0)
-    const minutes = history.reduce((a, d) => a + d.tasks.filter((t) => t.done).reduce((m, t) => m + t.minutes, 0), 0)
+    const weekend = (date: string) => [0, 6].includes(fromKey(date).getDay())
+    const isWeekend = weekend(targetDate)
+    const minutes = history.map(d => d.tasks.reduce((sum, t) => sum + (t.done ? t.minutes : 0), 0))
+    const comparable = minutes.filter((_, i) => weekend(history[i].date) === isWeekend)
     capacity = {
       days: history.length,
       tasksPlanned: Math.round((planned / history.length) * 10) / 10,
       tasksDone: Math.round((done / history.length) * 10) / 10,
-      // The median day, so one marathon or one bad day does not skew it.
-      minutesDone: median(history.map((d) => d.tasks.filter((t) => t.done).reduce((m, t) => m + t.minutes, 0))) || Math.round(minutes / history.length),
+      minutesDone: typicalMinutes(minutes, comparable),
       completionRate: Math.round((done / planned) * 100),
     }
   }
@@ -59,13 +62,6 @@ export function buildPlanContext(state: AppState, targetDate: string, capturedOn
     capacity,
     // Only the chosen areas, sorted so their rank never leaves the phone.
     person: state.settings.profile ? { focus: [...state.settings.profile.focus].sort() } : null,
-    minutesLeftToday: targetDate === capturedOn ? minutesLeft(time) : undefined,
+    minutesLeftToday: targetDate === capturedOn ? minutesLeft(time, targetDate) : undefined,
   }
-}
-
-function median(xs: number[]): number {
-  if (!xs.length) return 0
-  const s = [...xs].sort((a, b) => a - b)
-  const m = Math.floor(s.length / 2)
-  return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2)
 }
