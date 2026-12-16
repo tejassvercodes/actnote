@@ -67,12 +67,12 @@ TASK FIELDS
   Leave times out of the text; they belong in "when".
 - FACTS FOR PRIORITY. The app ranks tasks from these facts, so report them carefully rather than deciding importance yourself:
   - area: which part of their life it belongs to, one of "study", "work", "business", "health", "family", "social", "money", "learning", "creative", "home", or "" if unclear. Use CONTEXT AREAS only to understand an ambiguous word; never pick an area just because it is listed there.
-  - stakes: what skipping it would cost, judged on the consequence alone. Not on how much the person cares about that area, not on timing, emphasis or past pushes: the app adds all of those itself, so counting them here would count them twice. Missing it brings a fine, a late fee, a lost seat or a health risk (tax or bill due dates, exam or admission forms, fee deadlines, medicine refills) = high.
+  - stakes: what skipping it would cost, judged on the consequence alone. Not on how much the person cares about that area, not on timing, emphasis or past pushes: the app adds all of those itself, so counting them here would count them twice. Missing it brings a fine, a late fee, a lost seat or a health risk (tax or bill due dates, exam or admission forms, fee deadlines, medicine refills) = high. Preparing for an exam, interview or presentation carries that event's stakes and is due when the event is. Something broken that a client or customer is blocked on (a production bug, a wrong order) = high.
     "high"   a real consequence: money, a grade or exam, a job or opportunity, health, something legal or official, or letting down someone who depends on it.
     "medium" a personal goal or a small cost: the gym, calling family, an errand that only gets harder if it waits.
     "low"    nothing much happens if it waits a few days.
-  - dueDay: the English weekday name from CALENDAR of the deadline, or of the day it must happen ("Friday" for "due Friday", the plan day's own name for "by 5 PM", "tomorrow" said at night). "" if there is no deadline at all. Never guess one.
-  - others: true only when a person is waiting on it, depends on it, or was promised it ("she is waiting", "I promised"). A name alone, or "call X", is not enough.
+  - dueDay: the English weekday name from CALENDAR of the deadline, or of the day it must happen ("Friday" for "due Friday", the plan day's own name for "by 5 PM", "tomorrow" said at night). "" if there is no deadline at all. Never guess one. A birthday or anniversary wish is due on that day.
+  - others: true only when a person is waiting on it, depends on it, or was promised it ("she is waiting", "I promised"). A name alone, or "call X", is not enough. "X is waiting on it" and "they are waiting" = true.
   - stressed: true only if the user emphasised it: must, urgent, seriously, important, last date, capitals, "!!".
   - fixedTime: true only for a confirmed commitment at a set clock time (dentist at 11, class at 9). A "by 5 PM" deadline is not an appointment, and a tentative one ("maybe see the dentist") is optional, not fixed.
   - optional: true for ideas and "maybe", "if I have time", "should probably start someday". Family and social duties the person has committed to (a ceremony, visiting an elder, a wedding task) are not optional.
@@ -89,6 +89,7 @@ CAPACITY
 - CAPACITY, when present, is what this person really finishes per day. Use it to keep "minutes" honest; the app itself decides what moves down when a day is too full. Never drop a task because of it.
 
 LET GO
+- "letGo" is ONLY for worries or feelings the user actually said that are not tasks. If they voiced none, "letGo" is []. Never add encouragement about a task, and never turn a fact about a task ("the client is waiting", "it's huge") into a let-go line.
 - One sentence per distinct worry, 3 at most. Do not just repeat the worry back. Give the user a real reason they can put it down tonight: that the plan already covers the part they control, that nothing can be done about it at this hour, or a truer way to see it. Short, warm, spoken to them as "you", no platitudes.
   Bad: "You're scared you might never get a job."
   Good: "Whether you get a job isn't decided tonight. The form you submit tomorrow is the part you control."

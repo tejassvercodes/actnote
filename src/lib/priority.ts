@@ -74,24 +74,28 @@ const SECOND_HIGH_MIN = 6.5
 const MEDIUM_MIN = 2.5
 const MAIN_DUE_WINDOW = 2
 const CLOSE_CALL = 1
-const PACK_TO = 0.8
+const PACK_TO = 0.85
 const SHORT_DAY = 75
 const SELF_CARE_MAX_MINUTES = 30
 const QUICK_MINUTES = 15
 const QUICK_EXTRA = 2
+const PROTECTED_MAX_MINUTES = 30
+const QUICK_WIN_WINDOW = 2
 
 const isFirm = (s: Signals) => s.stakes !== 'low' && s.dueIn !== null && s.dueIn <= 1
 
 function urgencyOf(s: Signals): number {
-  if (s.fixedTime || s.dueIn === null) return 0
-  const d = s.dueIn
+  if (s.fixedTime) return 0
+  // Someone actively waiting with no stated date: soon, though not as pressing as a real deadline.
+  const d = s.dueIn ?? (s.others ? 3 : null)
+  if (d === null) return 0
   let u = d < 0 ? 3.5 : d === 0 ? 3 : d === 1 ? 2 : d === 2 ? 1.25 : d === 3 ? 0.75 : d <= 5 && s.stakes === 'high' ? 0.4 : 0
   if (s.stakes === 'low' && !s.others) u *= 0.6
   return u
 }
 
 /** Minutes a task really needs when packing the day: people underestimate longer work. */
-export const packedMinutes = (m: number) => (m < 20 ? m : m <= 60 ? m * 1.2 : m * 1.3)
+export const packedMinutes = (m: number) => (m < 20 ? m : m <= 60 ? m * 1.1 : m * 1.25)
 
 /** Which of the person's regrets this task touches, only where nothing else protects it. */
 function regretMatch(r: Regret, s: Signals, profile: RankingProfile): boolean {
@@ -194,6 +198,12 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
   let selfCare = 0
   let quickExtra = 0
   let demoted = 0
+  // One short task from what they said matters most is kept even on a full day (their "omission shield").
+  const profile = opts.profile
+  const matters = (r: Row) =>
+    Boolean(profile) && !r.signals.fixedTime && r.task.minutes <= PROTECTED_MAX_MINUTES &&
+    ((r.signals.area !== undefined && profile!.focus[0] === r.signals.area) || (profile!.regrets[0] !== undefined && r.score.regretPoints >= 0.5))
+  let protectedOne = false
   for (const r of rows) {
     const s = r.signals
     let p: Priority
@@ -218,6 +228,10 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
         planned++
         take(r)
         p = 'medium'
+      } else if (!protectedOne && matters(r) && planned < maxPlanned) {
+        protectedOne = true
+        planned++
+        p = 'medium'
       } else if (r.task.minutes <= QUICK_MINUTES && quickExtra < QUICK_EXTRA && planned < maxPlanned) {
         // A full day still has room for a quick call or a payment.
         quickExtra++
@@ -227,9 +241,25 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
         p = 'low'
         demoted++
       }
+    } else if (!protectedOne && !s.optional && matters(r) && planned < maxPlanned) {
+      protectedOne = true
+      planned++
+      if (fits(r)) take(r)
+      p = 'medium'
     } else p = 'low'
     r.task.priority = p
     r.task.firm = isFirm(s) || s.stakes === 'high' ? true : undefined
+  }
+  // Room left over: fill it with what they care about, best first, never optional or appointments.
+  for (const r of rows) {
+    if (planned >= maxPlanned) break
+    const s = r.signals
+    if (r.task.priority !== 'low' || s.optional || s.fixedTime || !fits(r)) continue
+    if (!(s.area && profile?.focus.includes(s.area))) continue
+    r.task.priority = 'medium'
+    take(r)
+    planned++
+    if (demoted) demoted--
   }
 
   const style = opts.profile?.dayStyle
@@ -266,7 +296,7 @@ function chooseOne(rows: Row[], style: RankingProfile['dayStyle'] | undefined): 
   const dueNow = pool.filter((r) => (r.signals.dueIn ?? 99) <= 0 && (r.signals.stakes !== 'low' || r.signals.others) && r.score.total >= top - MAIN_DUE_WINDOW)
   const options = dueNow.length ? dueNow : pool
   const best = Math.max(...options.map((r) => r.score.total))
-  const close = options.filter((r) => r.score.total >= best - CLOSE_CALL)
+  const close = options.filter((r) => r.score.total >= best - (style === 'quick' && r.task.minutes <= 20 ? QUICK_WIN_WINDOW : CLOSE_CALL))
   // Biggest thing first by default; a quick win or the nearest deadline if that is their style.
   const key = (r: Row) => (style === 'quick' ? r.task.minutes : style === 'due' ? (r.signals.dueIn ?? 99) : -r.task.minutes)
   return close.sort((a, b) => key(a) - key(b) || b.score.total - a.score.total || a.index - b.index)[0]

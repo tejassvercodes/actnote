@@ -47,14 +47,14 @@ const run = (person: Profile, facts: Fact[]) => cell(plan(facts, { profile: pers
 
 // Reviewed by hand against the research rules; a change here is a change in behaviour.
 const EXPECTED: Record<string, string[]> = {
-  A: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/SLWC/P', '-/EFV/-/E', '-/-/NKJ/N'],
+  A: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/SLWC/P', '-/FEV/-/F', '-/N/KJ/N'],
   B: ['AR/-/T/A', 'M/DG/B/M', '-/-/-/-', 'P/Y/LCWS/P', 'F/VE/-/F', '-/-/KNJ/K'],
-  C: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/LCSW/P', 'E/VF/-/E', '-/-/KNJ/K'],
+  C: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/LCSW/P', 'E/VF/-/E', '-/N/KJ/N'],
   D: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/SY/WLC/P', '-/FEV/-/F', '-/-/KNJ/K'],
   E: ['AR/-/T/A', 'M/DG/B/M', '-/-/-/-', 'P/Y/SWLC/P', 'F/EV/-/F', '-/-/NKJ/N'],
   F: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/CLWS/P', '-/VFE/-/V', '-/-/KNJ/K'],
-  G: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/SWLC/P', '-/FEV/-/F', '-/-/KNJ/K'],
-  H: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/LY/SWC/P', '-/EFV/-/E', '-/-/NKJ/N'],
+  G: ['AR/T/-/A', 'M/DG/B/M', '-/-/-/-', 'P/Y/SWLC/P', 'F/EV/-/F', '-/K/NJ/K'],
+  H: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/LCY/SW/P', '-/FVE/-/F', '-/N/KJ/N'],
 }
 
 describe('48 reference scenarios (8 people × 6 brain dumps)', () => {
@@ -76,9 +76,9 @@ describe('research rules', () => {
     expect(p.tasks[0].priority).not.toBe('high')
   })
 
-  it('a low-stakes task with no deadline is Low even in the #1 area', () => {
+  it('a low-stakes task with no deadline never becomes High, even in the #1 area', () => {
     const profile = { focus: ['creative'] as LifeArea[], regrets: ['deadlines' as const], dayStyle: 'hardest' as const }
-    expect(cell(plan([['sketch', 'creative', 30, 'low']], { profile, budget: 120 }))).toBe('-/-/sketch/sketch')
+    expect(cell(plan([['sketch', 'creative', 30, 'low']], { profile, budget: 120 }))).toBe('-/sketch/-/sketch')
   })
 
   it('preferences add at most 2 points', () => {
@@ -139,8 +139,9 @@ describe('research rules', () => {
   })
 
   it('packs to 80% of the time and pads longer tasks', () => {
-    // 2 h → 96 usable minutes; a 60-minute task counts as 72.
-    expect(cell(plan([['a', 'work', 60, 'medium', null], ['b', 'work', 30, 'medium', null]], { budget: 120 }))).toBe('-/a/b/a')
+    // 2 h → 102 usable minutes; a 60-minute task counts as 66, a 90-minute one as 112.
+    expect(cell(plan([['a', 'work', 60, 'medium', null], ['b', 'work', 30, 'medium', null]], { budget: 120 }))).toBe('-/ab/-/a')
+    expect(cell(plan([['a', 'work', 90, 'medium', null], ['b', 'work', 30, 'medium', null]], { budget: 120 }))).toBe('-/b/a/b')
   })
 
   it('marks urgent or costly tasks as firm, so moving them teaches nothing', () => {

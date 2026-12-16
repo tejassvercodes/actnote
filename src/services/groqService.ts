@@ -400,7 +400,9 @@ function readMission(parsed: any, thought: string, ctx: PlanContext, local: Loca
     const given = Number.isFinite(offset) && offset > 0 && offset < ctx.calendar.length ? offset : 0
     const dayOffset = offsetForDay(r?.day, given, ctx) ?? (given || eventDayFromWhen(task, ctx))
     // The deadline, counted from the plan day, decides urgency.
-    const dueOffset = offsetForDay(r?.dueDay, 0, ctx)
+    // Their own words win: "due tomorrow" said on Wednesday night is the plan day, whatever the model counted.
+    const said = dueFrom(quoteFor(task, thought) ?? '', ctx)
+    const dueOffset = said !== undefined && said !== null ? said : offsetForDay(r?.dueDay, 0, ctx)
     const signals = signalsFromModel(r, task.text, dueOffset === undefined ? null : dueOffset, pushedFor(task.text, ctx))
     task.area = signals.area
     // A deadline on a later day shows on the tile even if the model forgot the label.

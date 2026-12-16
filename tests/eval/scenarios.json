@@ -1,0 +1,36 @@
+{
+  "_about": "20 end-to-end scenarios: quiz answers + an English brain dump spoken on Wednesday night, planned for Thursday. Expectations were written before running. Match by lowercase keyword in the task text. high = must be High; notHigh / notLow / low = section checks; main = the main task; maxHigh = at most this many High.",
+  "people": {
+    "student": { "focus": ["study", "health"], "regrets": ["deadlines", "goals"], "dayStyle": "hardest", "dailyHours": 2 },
+    "studentQuick": { "focus": ["study", "learning"], "regrets": ["deadlines"], "dayStyle": "quick", "dailyHours": 3 },
+    "itWorker": { "focus": ["work", "family"], "regrets": ["people"], "dayStyle": "quick", "dailyHours": 1 },
+    "homemaker": { "focus": ["family", "home"], "regrets": ["people", "health"], "dayStyle": "hardest", "dailyHours": 2 },
+    "shopOwner": { "focus": ["business", "money"], "regrets": ["deadlines"], "dayStyle": "due", "dailyHours": 3 },
+    "healthFirst": { "focus": ["health", "family"], "regrets": ["health"], "dayStyle": "quick", "dailyHours": 2 },
+    "maker": { "focus": ["learning", "creative"], "regrets": ["goals"], "dayStyle": "hardest", "dailyHours": 3 },
+    "busyDev": { "focus": ["work"], "regrets": ["deadlines", "people"], "dayStyle": "hardest", "dailyHours": 5 },
+    "none": null
+  },
+  "scenarios": [
+    { "id": 1, "who": "student", "dump": "exam on friday, need to revise chapter 4 and 5, also gym, reply to the whatsapp group, buy a birthday gift for riya, her party is saturday", "high": ["revise"], "main": "revise", "low": ["whatsapp"] },
+    { "id": 2, "who": "studentQuick", "dump": "submit the scholarship form tomorrow, write the 2 page essay due tomorrow, maybe watch a movie", "high": ["scholarship", "essay"], "main": "scholarship", "low": ["movie"] },
+    { "id": 3, "who": "itWorker", "dump": "fix the production bug, the client is waiting on it, prepare slides for the review next wednesday, call dad about his medical report", "high": ["bug"], "main": "bug", "notHigh": ["slides"], "maxHigh": 1 },
+    { "id": 4, "who": "homemaker", "dump": "take amma to the doctor at 11 am, pay the electricity bill, last date is tomorrow, call the plumber about the kitchen leak, sort the old photos someday", "high": ["electricity"], "main": "electricity", "notLow": ["doctor", "plumber"], "notHigh": ["doctor"], "low": ["photos"] },
+    { "id": 5, "who": "shopOwner", "dump": "pay the supplier 80000 today, he is waiting, file the GST return due in 3 days, place the rice restock order tomorrow, post an instagram reel", "high": ["supplier"], "main": "supplier", "notLow": ["gst", "rice"] },
+    { "id": 6, "who": "none", "dump": "reply to the society group about parking, start my thesis chapter, it is due next week and it's huge", "high": ["thesis"], "main": "thesis", "notHigh": ["parking"] },
+    { "id": 7, "who": "none", "dump": "I MUST clean my desk!!, submit the internship report by tomorrow", "high": ["report"], "main": "report", "notHigh": ["desk"] },
+    { "id": 8, "who": "itWorker", "dump": "assignment due tomorrow, lab record due tomorrow, gym, laundry, call mom, buy notebooks, read my novel, practice guitar", "maxHigh": 1, "low": ["novel", "guitar"] },
+    { "id": 9, "who": "healthFirst", "dump": "go for a 30 minute walk, finish the office ppt for tomorrow's meeting, call grandma", "high": ["ppt"], "notLow": ["walk"] },
+    { "id": 10, "who": "none", "dump": "maybe learn guitar, if i have time watch netflix, buy medicines for dad tomorrow, he has run out", "high": ["medicine"], "main": "medicine", "low": ["guitar", "netflix"] },
+    { "id": 11, "who": "student", "dump": "send riya the notes, she is waiting for them, organise my bookshelf", "notLow": ["notes"], "low": ["bookshelf"], "main": "notes" },
+    { "id": 12, "who": "none", "dump": "income tax filing is due in 5 days, get a haircut, call my friend arjun", "high": ["tax"], "main": "tax", "notHigh": ["haircut"] },
+    { "id": 13, "who": "busyDev", "dump": "dentist at 10 am, team meeting at 2 pm, finish the report due tomorrow", "high": ["report"], "main": "report", "notHigh": ["dentist", "meeting"], "notLow": ["dentist", "meeting"] },
+    { "id": 14, "who": "maker", "dump": "practice leetcode for an hour, design my portfolio logo, pay the rent tomorrow", "high": ["rent"], "notLow": ["leetcode", "logo"] },
+    { "id": 15, "who": "student", "dump": "attend my cousin's engagement ceremony at 6 pm, finish the assignment due friday", "high": ["assignment"], "notLow": ["engagement"], "notHigh": ["engagement"] },
+    { "id": 16, "who": "studentQuick", "dump": "book train tickets for the saturday trip, return the library books due tomorrow, gym", "notLow": ["library", "tickets"] },
+    { "id": 17, "who": "none", "dump": "i am so worried about my results, email the professor about an extension, buy groceries", "notLow": ["professor"], "absent": ["worried"] },
+    { "id": 18, "who": "shopOwner", "dump": "write the investor pitch deck due monday, reply to 3 customer emails, they are waiting, renew the shop license, it expires tomorrow", "high": ["license"], "main": "license", "notLow": ["customer"] },
+    { "id": 19, "who": "busyDev", "dump": "review pull requests, write documentation, plan the sprint, update jira, team lunch at 1 pm, read an article on ai", "notHigh": ["article"], "notLow": ["lunch"], "maxHigh": 1 },
+    { "id": 20, "who": "student", "dump": "exam tomorrow at 9 am, revise the formulas tonight and in the morning, wish ananya happy birthday, gym", "high": ["revise"], "main": "revise", "notLow": ["ananya"] }
+  ]
+}
