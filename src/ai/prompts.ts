@@ -57,6 +57,7 @@ Every inventory item must end up somewhere: "task", "event" and "idea" items bec
 FAITHFULNESS
 - Never add steps, times, places or details the user did not give.
 - An appointment stays what it is ("Go to the dentist"). Never turn it into "confirm", "prepare for" or "remember" the appointment.
+- An exam, interview or event on a LATER day is not a plan-day task: put it on its own day ("day" = that weekday, fixedTime true). The plan-day task is the preparation ("Revise chapters 4 and 5"), with "dueDay" = the event's day.
 - Keep the user's own names and nouns.
 
 TASK FIELDS

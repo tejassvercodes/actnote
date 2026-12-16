@@ -371,11 +371,11 @@ export function signalsFromText(text: string, pushed = 0): Signals {
   const optional = /\b(maybe|if (?:i (?:have|get) )?time|someday|eventually|might|could try|would be nice|shayad|time mila toh)\b/.test(t)
   // Emphasis: real words, not acronyms like EMI or UPI.
   const stressed = /\b(must|urgent|asap|seriously|important|last date|don'?t forget|zaroor|pakka)\b|!!/.test(t) || /\b(?!EMI\b|UPI\b|CV\b|PM\b|AM\b)[A-Z]{3,}\b/.test(text)
-  const high = /\b(exams?|test|submit|deadline|interview|rent|fees?|tax|gst|itr|tax return|last date|late fee|fine|visa|passport|application|tender|graded|or (?:i |we )?lose)\b/.test(t)
+  const high = /\b(exams?|test|submit|deadline|interview|rent|fees?|tax|gst|itr|tax return|last date|late fee|fine|visa|passport|application|tender|graded|licen[cs]e|expires?|or (?:i |we )?lose)\b/.test(t)
   const low = /\b(tidy|organi[sz]e|browse|scroll|sort .* by colou?r|check out)\b/.test(t)
   // Someone must actually be waiting; a name or a call alone is not enough.
   const others = /\b(waiting|waits|depends on|promised|intezaar|wait kar)\b/.test(t)
-  const fixedTime = /\b(appointment|dentist|doctor|meeting|interview|class|flight|train)\b/.test(t) && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b/.test(t)
+  const fixedTime = /\b(appointment|dentist|doctor|meeting|interview|class|flight|train|exam|ceremony|lunch)\b/.test(t) && /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)\b/.test(t)
   const today = /\b(today|tonight|aaj|by \d|before \d|\d{1,2}\s*(?:am|pm) (?:deadline|tak))\b/.test(t)
   return { dueIn: today ? 0 : null, stakes: high ? 'high' : low ? 'low' : 'medium', others, stressed, fixedTime, optional, pushed, area: areaFromText(text) }
 }

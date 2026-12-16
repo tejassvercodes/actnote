@@ -150,7 +150,7 @@ export async function testConnection(): Promise<{ ok: boolean; message: string }
 
 const FILLER = /^(?:and|so|then|also|plus|oh|bro|yaar|um+|uh+|ok(?:ay)?|well|tomorrow|first|next|finally|i (?:really |also |still |just |seriously )?(?:need|have|want|ought|got)(?:ta)? to|i (?:should|must|gotta|wanna)|(?:need|have|got) to|gotta|remember to|don'?t forget to|make sure (?:to|i)|i'?ll|i will|let'?s|maybe|probably|i think i should)\b[\s,:-]*/i
 const WORRY = /\b(worried|worry|anxious|stress(?:ed)?|scared|afraid|nervous|overwhelmed|can'?t stop thinking|keep thinking|what if|i feel|i'?m feeling|upset|sad|angry|annoyed|tension)\b/i
-const QUICK = /\b(call|text|email|message|reply|book|pay|order|buy|remind|check|send|schedule|confirm)\b/i
+const QUICK = /\b(call|text|email|message|reply|book|pay|order|buy|remind|check|send|schedule|confirm|wish|return|renew)\b/i
 const LONG = /\b(study|revise|project|write|code|build|design|prepare|report|essay|assignment|research|practice|workout|gym)\b/i
 const CLOCK = /\b(?:at|by|before|after|around)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i
 const PART_OF_DAY = /\b(morning|afternoon|evening|tonight|noon)\b/i
@@ -182,6 +182,7 @@ export interface LocalRanking {
   learning?: Learning
 }
 
+const FRAGMENT = /^(?:(?:it|it's|its|this|that|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+|was\s+)?(?:due\b|expires?\b|waiting\b|in the morning\b|tonight\b|tomorrow\b|last date\b|at \d|by \d|before \d|huge\b|urgent\b|important\b)/i
 const DEADLINE_TAIL = /[\s,]*(?:(?:it'?s|it is|which is)\s+)?(?:due|last date|deadline)\b.*$/i
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
@@ -208,6 +209,12 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and|aur|phir|then)\s+/i)
     .map((s) => s.trim())
     .filter((s) => s.length > 2)
+    // "it expires tomorrow", "she is waiting", "in the morning": a detail of the task before it, not a task.
+    .reduce<string[]>((acc, s) => {
+      if (acc.length && FRAGMENT.test(s)) acc[acc.length - 1] += ', ' + s
+      else acc.push(s)
+      return acc
+    }, [])
 
   const items: { task: Task; signals: Signals }[] = []
   const later: Mission['later'] = []
@@ -225,7 +232,7 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     let text = part
     for (let i = 0; i < 3; i++) text = text.replace(FILLER, '')
     // The deadline is a fact, not part of the task's name: "pay the bill last date tomorrow" → "Pay the bill".
-    text = text.replace(DEADLINE_TAIL, '').trim()
+    text = text.replace(DEADLINE_TAIL, '').replace(/,\s*(?:(?:it|it's|its|this|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+)?(?:expires?|waiting|in the morning|tonight|huge|urgent|important)\b.*$/i, '').trim()
     if (text.length < 3 || known.has(text.toLowerCase())) continue
     const minutes = QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
     const signals = signalsFromText(part, pushedFor(text, ctx))
