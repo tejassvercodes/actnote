@@ -154,7 +154,7 @@ const QUICK = /\b(call|text|email|message|reply|book|pay|order|buy|remind|check|
 const LONG = /\b(study|revise|project|write|code|build|design|prepare|report|essay|assignment|research|practice|workout|gym)\b/i
 const CLOCK = /\b(?:at|by|before|after|around)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i
 const PART_OF_DAY = /\b(morning|afternoon|evening|tonight|noon)\b/i
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const WEEKDAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
 /** A time cue the user gave, as a short label. */
 function whenFrom(text: string): string | undefined {
@@ -182,6 +182,26 @@ export interface LocalRanking {
   learning?: Learning
 }
 
+const DEADLINE_TAIL = /[\s,]*(?:(?:it'?s|it is|which is)\s+)?(?:due|last date|deadline)\b.*$/i
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+
+/** Days from the plan day to a deadline the words name, for the offline planner. */
+function dueFrom(part: string, ctx?: PlanContext): number | null | undefined {
+  const t = part.toLowerCase()
+  // Planning at night for tomorrow: "tomorrow" is the plan day itself.
+  const shift = ctx && !ctx.isToday ? 1 : 0
+  if (/\b(tomorrow|tmrw|tmr|tmrow)\b/.test(t)) return 1 - shift
+  if (/\b(today|tonight)\b/.test(t)) return 0
+  const inDays = /\bin (\d{1,2}) days?\b/.exec(t)
+  if (inDays) return Math.max(0, Number(inDays[1]) - shift)
+  const day = /\b(?:due|by|on|before|last date(?: is)?)\s+(?:this\s+|next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(t)
+  if (day && ctx?.targetDate) {
+    const from = new Date(ctx.targetDate + 'T12:00:00').getDay()
+    return (WEEKDAY_NAMES.indexOf(day[1]) - from + 7) % 7
+  }
+  return undefined
+}
+
 export function planLocally(thought: string, ctx?: PlanContext, local: LocalRanking = {}): Mission {
   const parts = thought
     // People dump in comma lists and "and"s: each piece is its own task.
@@ -204,10 +224,13 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     }
     let text = part
     for (let i = 0; i < 3; i++) text = text.replace(FILLER, '')
-    text = text.trim()
+    // The deadline is a fact, not part of the task's name: "pay the bill last date tomorrow" → "Pay the bill".
+    text = text.replace(DEADLINE_TAIL, '').trim()
     if (text.length < 3 || known.has(text.toLowerCase())) continue
     const minutes = QUICK.test(text) ? 15 : LONG.test(text) ? 60 : 30
     const signals = signalsFromText(part, pushedFor(text, ctx))
+    const due = dueFrom(part, ctx)
+    if (due !== undefined) signals.dueIn = due
     const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part), area: signals.area }
     const offset = dayOffsetFrom(part, ctx)
     if (offset > 0) {

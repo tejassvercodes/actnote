@@ -47,13 +47,13 @@ const run = (person: Profile, facts: Fact[]) => cell(plan(facts, { profile: pers
 
 // Reviewed by hand against the research rules; a change here is a change in behaviour.
 const EXPECTED: Record<string, string[]> = {
-  A: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/-/SLWCY/P', '-/EFV/-/E', '-/-/NKJ/N'],
+  A: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/SLWC/P', '-/EFV/-/E', '-/-/NKJ/N'],
   B: ['AR/-/T/A', 'M/DG/B/M', '-/-/-/-', 'P/Y/LCWS/P', 'F/VE/-/F', '-/-/KNJ/K'],
-  C: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/-/YLCSW/P', 'E/VF/-/E', '-/-/KNJ/K'],
-  D: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/S/WLCY/P', '-/FEV/-/F', '-/-/KNJ/K'],
-  E: ['AR/-/T/A', 'M/DG/B/M', '-/-/-/-', 'P/-/YSWLC/P', 'F/EV/-/F', '-/-/NKJ/N'],
+  C: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/LCSW/P', 'E/VF/-/E', '-/-/KNJ/K'],
+  D: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/SY/WLC/P', '-/FEV/-/F', '-/-/KNJ/K'],
+  E: ['AR/-/T/A', 'M/DG/B/M', '-/-/-/-', 'P/Y/SWLC/P', 'F/EV/-/F', '-/-/NKJ/N'],
   F: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/CLWS/P', '-/VFE/-/V', '-/-/KNJ/K'],
-  G: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/-/SWLCY/P', '-/FEV/-/F', '-/-/KNJ/K'],
+  G: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/Y/SWLC/P', '-/FEV/-/F', '-/-/KNJ/K'],
   H: ['AR/-/T/A', '-/MDG/B/M', '-/-/-/-', 'P/LY/SWC/P', '-/EFV/-/E', '-/-/NKJ/N'],
 }
 
@@ -67,7 +67,7 @@ describe('research rules', () => {
     const p = plan([['chore', 'home', 15, 'low', 0], ['exam', 'study', 60, 'high', 3]], { budget: 180 })
     expect(p.scores.get('exam')!).toBeGreaterThan(p.scores.get('chore')!)
     expect(p.oneThingId).toBe('exam')
-    expect(cell(p)).toBe('exam/-/chore/exam')
+    expect(cell(p)).toBe('exam/chore/-/exam')
   })
 
   it('stress or preference alone never makes a task High', () => {
@@ -147,6 +147,11 @@ describe('research rules', () => {
     const p = plan([['a', 'work', 30, 'medium', 1], ['b', 'work', 30, 'medium', null], ['c', 'work', 30, 'high', null]], { budget: 300 })
     const firm = Object.fromEntries(p.tasks.map((t) => [t.id, Boolean(t.firm)]))
     expect(firm).toEqual({ a: true, b: false, c: true })
+  })
+
+  it('your dump: exam prep leads, the quick call still fits, gym waits on a 2-hour day', () => {
+    const p = plan([['gym', 'health', 60, 'low', 0], ['swathi', 'social', 10, 'low', 0], ['exam', 'study', 90, 'high', 0]], { budget: 120 })
+    expect(cell(p)).toBe('exam/swathi/gym/exam')
   })
 
   it('explains each High in 48 characters or fewer', () => {

@@ -18,7 +18,8 @@
 //   High      at most 2 (1 on a day with 75 minutes or less). Needs real substance: stakes ≥ medium,
 //             or someone waiting and due within a day. First ≥ 5, second ≥ 6.5 and it must fit.
 //             A task moved 5+ times stays out of High unless it is high stakes and due within a day.
-//   Medium    score ≥ 2.5 and fits the day, at most 5 with High (4 on a short day).
+//   Medium    score ≥ 2.5, or anything they said must happen on the plan day, if it fits the day;
+//             at most 5 with High (4 on a short day). Up to 2 quick tasks (≤ 15 min) still fit a full day.
 //             High stakes due within a day is never Low. One short self-care task may stay.
 //   Low       the rest: optional, preference-only, and what does not fit.
 //   Fixed appointments sit in Medium, never Low, never High, and do not use flexible time.
@@ -76,6 +77,8 @@ const CLOSE_CALL = 1
 const PACK_TO = 0.8
 const SHORT_DAY = 75
 const SELF_CARE_MAX_MINUTES = 30
+const QUICK_MINUTES = 15
+const QUICK_EXTRA = 2
 
 const isFirm = (s: Signals) => s.stakes !== 'low' && s.dueIn !== null && s.dueIn <= 1
 
@@ -189,6 +192,7 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
   const maxPlanned = budget !== undefined && budget < 120 ? 4 : 5
   let planned = high.length
   let selfCare = 0
+  let quickExtra = 0
   let demoted = 0
   for (const r of rows) {
     const s = r.signals
@@ -208,10 +212,16 @@ export function planDay(items: { task: Task; signals: Signals }[], opts: DayOpti
       planned++
       take(r)
       p = 'medium'
-    } else if (r.score.total >= MEDIUM_MIN) {
+    } else if (r.score.total >= MEDIUM_MIN || (s.dueIn !== null && s.dueIn <= 0)) {
+      // Low stakes keep a low score, so they rank last, but what they said must happen that day stays in it.
       if (fits(r) && planned < maxPlanned) {
         planned++
         take(r)
+        p = 'medium'
+      } else if (r.task.minutes <= QUICK_MINUTES && quickExtra < QUICK_EXTRA && planned < maxPlanned) {
+        // A full day still has room for a quick call or a payment.
+        quickExtra++
+        planned++
         p = 'medium'
       } else {
         p = 'low'
@@ -308,7 +318,7 @@ const AREA_WORDS: [LifeArea, RegExp][] = [
   ['health', /\b(gym|workout|run|running|walk|yoga|doctor|dentist|medicine|meds|sleep|diet|meditat\w*|therapy|hospital|checkup|exercise|sehat|kasrat|self ?care)\b/],
   ['family', /\b(mom|mum|mother|dad|father|mummy|papa|parents|sister|brother|bhai|didi|grandma|grandpa|nani|dadi|family|kids?|son|daughter|wife|husband|relatives?)\b/],
   ['social', /\b(friends?|party|birthday|dinner with|lunch with|catch up|hang out|date|dost)\b/],
-  ['money', /\b(pay|bill|bills|rent|bank|card|fees?|tax|loan|emi|budget|salary|refund|insurance|upi|kiraya|kisht)\b/],
+  ['money', /\b(pay|bill|bills|rent|bank|card|fees?|tax|gst|itr|loan|emi|budget|salary|refund|insurance|upi|kiraya|kisht)\b/],
   ['learning', /\b(course|tutorial|learn|practi[cs]e|duolingo|coding|leetcode|seekhna|chapter)\b/],
   ['creative', /\b(draw|drawing|paint|painting|sketch\w*|design|blog|music|guitar|song|video|edit|photos?|craft|gaana)\b/],
   ['home', /\b(clean|laundry|groceries|grocery|vegetables|cook|dishes|tidy|repair|plumber|electricity|fridge|bathroom|sweep|room|house|shopping|safai)\b/],
@@ -331,7 +341,7 @@ export function signalsFromText(text: string, pushed = 0): Signals {
   const optional = /\b(maybe|if (?:i (?:have|get) )?time|someday|eventually|might|could try|would be nice|shayad|time mila toh)\b/.test(t)
   // Emphasis: real words, not acronyms like EMI or UPI.
   const stressed = /\b(must|urgent|asap|seriously|important|last date|don'?t forget|zaroor|pakka)\b|!!/.test(t) || /\b(?!EMI\b|UPI\b|CV\b|PM\b|AM\b)[A-Z]{3,}\b/.test(text)
-  const high = /\b(exams?|test|submit|deadline|interview|rent|fees?|tax|visa|passport|application|tender|graded|or (?:i |we )?lose)\b/.test(t)
+  const high = /\b(exams?|test|submit|deadline|interview|rent|fees?|tax|gst|itr|tax return|last date|late fee|fine|visa|passport|application|tender|graded|or (?:i |we )?lose)\b/.test(t)
   const low = /\b(tidy|organi[sz]e|browse|scroll|sort .* by colou?r|check out)\b/.test(t)
   // Someone must actually be waiting; a name or a call alone is not enough.
   const others = /\b(waiting|waits|depends on|promised|intezaar|wait kar)\b/.test(t)
