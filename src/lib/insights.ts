@@ -29,10 +29,14 @@ export function bestStreak(state: AppState, today: string): number {
   if (!keys.length) return 0
   let best = 0
   let run = 0
-  for (let key = keys[0]; key <= today; key = addDays(key, 1)) {
+  let last: string | undefined
+  for (const key of [...new Set([...keys,...state.frozenDates])].sort()) {
+    if (key > today) break
+    if (last && addDays(last,1) !== key) run = 0
     if (isActiveDay(state.days[key])) run++
     else if (!state.frozenDates.includes(key)) run = 0
-    best = Math.max(best, run)
+    best = Math.max(best,run)
+    last = key
   }
   return best
 }

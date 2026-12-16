@@ -511,10 +511,8 @@ export const actions = {
   },
 
   setDraft(text: string) {
-    if (text === state.draft) return
-    update((d) => {
-      d.draft = text
-    })
+    if (replacing || text === state.draft) return
+    commit({...state,draft:text})
   },
 
   addTask(date: string, text: string, priority: Priority, minutes: number) {
@@ -721,7 +719,8 @@ export const actions = {
     })
   },
 
-  setCoach(text: string, week: string) {
+  setCoach(text: string, week: string, requestedAt = generation) {
+    if (requestedAt !== generation || week !== logicalKey()) return
     update((d) => {
       d.coach = { text, week }
     })
@@ -735,6 +734,7 @@ export const actions = {
   },
 
   resetProgress() {
+    generation++
     update((d) => {
       d.days = {}
       d.badges = {}

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { Insights } from '../lib/insights'
-import { actions, type AppState } from '../lib/store'
+import { actions, dataGeneration, type AppState } from '../lib/store'
 import { addDays, fromKey, weekdayShort } from '../lib/dates'
 import { coachLine, type CoachDay } from '../services/groqService'
 import { Card, Header, Icon, SectionTitle } from '../components/ui'
@@ -28,20 +28,22 @@ function coachDays(state: AppState, today: string): CoachDay[] {
 }
 
 const COACH_MIN_DAYS = 3
-let coachBusy = false
+const coachBusy = new Set<string>()
 
 /** One AI sentence about the user's own pattern, refreshed once a day. */
 function Coach({ state, streak, today }: { state: AppState; streak: number; today: string }) {
   const days = coachDays(state, today)
   const enough = days.length >= COACH_MIN_DAYS
+  const generation = dataGeneration()
+  const request = generation + today
   const fresh = state.coach?.week === today
   useEffect(() => {
-    if (!enough || fresh || coachBusy) return
-    coachBusy = true
+    if (!enough || fresh || coachBusy.has(request)) return
+    coachBusy.add(request)
     coachLine(days, streak)
-      .then((r) => actions.setCoach(r.text, today))
-      .finally(() => (coachBusy = false))
-  }, [enough, fresh, today])
+      .then((r) => actions.setCoach(r.text, today,generation))
+      .finally(() => coachBusy.delete(request))
+  }, [enough, fresh, today, request])
 
   const text = !enough ? `Your coach needs ${COACH_MIN_DAYS} days of tasks to spot your pattern. ${days.length} so far.` : (state.coach?.text ?? 'Reading your last two weeks…')
   return (

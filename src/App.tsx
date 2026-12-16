@@ -53,7 +53,7 @@ export default function App() {
   // With the daytime lock off, the Today tab can also show tomorrow's list.
   const [tomorrowView, setTomorrowView] = useState(false)
 
-  const insights = useMemo(() => computeInsights(state, today), [state, today])
+  const insights = useMemo(() => computeInsights(state, today), [state.days,state.frozenDates,state.freezes,today])
   const nightLocked = isNightLocked(state, time)
 
   const dayTheme = state.settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : state.settings.theme

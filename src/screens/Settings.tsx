@@ -1,3 +1,4 @@
+import { registerPlugin } from '@capacitor/core'
 import { phoneDebug, lastCall } from '../services/diagnostics'
 import { useEffect, useState, type ReactNode } from 'react'
 import { actions, toast, type AppState, type Settings } from '../lib/store'
@@ -40,6 +41,8 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function TimeInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return <input type="time" aria-label={label} value={value} onChange={(e) => e.target.value && onChange(e.target.value)} className="rounded-xl border border-line bg-surface-alt px-2.5 py-1.5 text-[14px] text-ink outline-none focus:border-accent" />
 }
+
+const documents = registerPlugin<{save(options:{json:string}):Promise<{saved:boolean}>}>('BackupDocument')
 
 export function PrivacyText() {
   return (
@@ -116,20 +119,19 @@ export default function SettingsScreen({ state }: { state: AppState }) {
 
   const exportData = async () => {
     const json = actions.exportData()
-    if (!isNative) {
-      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
+    try {
+      if (isNative) {
+        const result = await documents.save({json})
+        if (result.saved) toast('Backup saved', 'success')
+        return
+      }
+      const url = URL.createObjectURL(new Blob([json], {type:'application/json'}))
       const a = document.createElement('a')
       a.href = url
-      a.download = `actnote-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = 'actnote-backup-' + new Date().toISOString().slice(0,10) + '.json'
       a.click()
-      URL.revokeObjectURL(url)
-    }
-    try {
-      await navigator.clipboard.writeText(json)
-      toast(isNative ? 'Backup copied — paste it somewhere safe' : 'Backup downloaded and copied', 'success')
-    } catch {
-      if (isNative) toast('Couldn’t copy the backup', 'error')
-    }
+      setTimeout(()=>URL.revokeObjectURL(url),1000)
+    } catch { toast('Could not save the backup. Choose a writable location.', 'error') }
   }
 
   const doImport = async () => {
@@ -241,7 +243,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
             <Row icon="upload" label="Restore from backup" />
           </button>
           <button className="block w-full text-left" onClick={() => setSheet('reset')}>
-            <Row icon="refresh" label="Reset progress" sub="Clears history, streak and badges" />
+            <Row icon="refresh" label="Delete tasks and progress" sub="Clears history, streak and badges" />
           </button>
           <button className="block w-full text-left" onClick={() => setSheet('delete')}>
             <Row icon="trash" label="Delete all data" sub="Wipes everything from this device" />
@@ -290,7 +292,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
       )}
 
       {sheet === 'reset' && (
-        <Sheet onClose={() => setSheet(null)} title="Reset progress?">
+        <Sheet onClose={() => setSheet(null)} title="Delete tasks and progress?">
           <p className="mb-5 text-[14px] leading-relaxed text-dim">This clears every task, your history, streak and badges. Your settings stay. It can’t be undone.</p>
           <Btn
             full
@@ -302,7 +304,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
               toast('Progress reset')
             }}
           >
-            Reset progress
+            Delete tasks and progress
           </Btn>
           <Btn full variant="outline" className="mt-2" onClick={() => setSheet(null)}>
             Cancel
