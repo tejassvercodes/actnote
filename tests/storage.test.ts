@@ -26,3 +26,14 @@ it('does not confirm unsuccessful deletion',async()=>{
   vi.mocked(Preferences.clear).mockRejectedValueOnce(new Error())
   await expect(clearAllStorage()).rejects.toThrow()
 })
+
+it('still attempts Android persistence when browser quota is exhausted',async()=>{
+ vi.useFakeTimers()
+ vi.stubGlobal('localStorage',{setItem:()=>{throw new Error('Quota')}})
+ vi.mocked(Preferences.set).mockResolvedValue(undefined)
+ persist(base)
+ expect(await flushStorage()).toBe(false)
+ expect(Preferences.set).toHaveBeenCalled()
+ vi.stubGlobal('localStorage',{setItem:vi.fn()})
+ expect(await flushStorage()).toBe(true)
+})

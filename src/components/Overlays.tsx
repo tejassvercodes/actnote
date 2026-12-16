@@ -189,7 +189,7 @@ export function Onboarding({ state }: { state: AppState }) {
         <div>
           <div className="mb-4 text-center text-[12.5px] leading-relaxed text-dim">
             <label className="mb-3 flex items-center gap-3 text-base text-ink"><input type="checkbox" checked={s.aiEnabled} onChange={e=>actions.updateSettings({aiEnabled:e.target.checked})}/> Use AI planning and Whisper</label>
-            With AI on, Whisper sends each optional voice clip to Groq when recording stops. Generate sends your dump and plan context. We save the plan on this phone and discard the recording and raw voice draft. You can turn AI off in Settings.{' '}
+            With AI on, Whisper sends each optional voice clip to Groq when recording stops. Generate sends your dump and plan context. Progress can request coaching using recent task names and counts. We save plans on this phone. Recordings awaiting retry and raw voice drafts stay in memory while you edit. You can turn AI off in Settings.{' '}
             {env.privacyUrl && (
               <a href={env.privacyUrl} target="_blank" rel="noreferrer" className="text-accent underline">
                 Privacy policy

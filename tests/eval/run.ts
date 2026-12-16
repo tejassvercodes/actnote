@@ -6,6 +6,8 @@ import { buildPlanContext } from '../../src/services/planContext'
 
 type Scenario = (typeof data.scenarios)[number] & { high?: string[]; notHigh?: string[]; notLow?: string[]; low?: string[]; main?: string; maxHigh?: number; absent?: string[] }
 
+export const throttled = (reason?:string) => reason === 'AI busy' || reason === 'Network request limit'
+export const retryDelay = (reason:string | undefined,retry:number) => (throttled(reason) ? 65_000 : 7500)*retry
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -23,8 +25,8 @@ export async function runEval(ids?: number[], gapMs = 7000) {
     const request = () => generateMission(sc.dump, buildPlanContext(state, key(tomorrow), key(night), night), { profile })
     let m = await request()
     for (let retry=1; retry<=2 && !m.usedAI && ['Connection failed','AI timed out','AI busy','Network request limit'].includes(m.fallbackReason ?? ''); retry++) {
-      console.warn('Transport retry',sc.id,retry)
-      await wait(Math.max(7500,gapMs)*retry)
+      console.warn('Transport retry',sc.id,retry,m.fallbackReason)
+      await wait(retryDelay(m.fallbackReason,retry))
       m = await request()
     }
     const find = (k: string) => m.tasks.filter((t) => t.text.toLowerCase().includes(k))
@@ -46,6 +48,8 @@ export async function runEval(ids?: number[], gapMs = 7000) {
       fallback: m.fallbackReason,
       fails,
     })
+    if (gapMs) console.log(sc.id, m.usedAI ? 'AI' : 'fallback', fails.length ? 'FAIL' : 'pass')
+    if (!m.usedAI && throttled(m.fallbackReason)) break
     await wait(gapMs)
   }
   return results

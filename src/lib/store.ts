@@ -390,9 +390,11 @@ function migrateV1(): AppState | null {
     const state = freshState()
     if (oldTasks) {
       const parsed = JSON.parse(oldTasks)
-      if (Array.isArray(parsed)) {
+      if (!Array.isArray(parsed)) throw new Error('Invalid legacy task list')
+      if (parsed.length) {
         const tasks = parsed.map((t) => sanitizeTask({ ...t, source: 'ai' })).filter(Boolean) as Task[]
-        if (tasks.length) ensureDay(state, logicalKey()).tasks = tasks
+        if (tasks.length !== parsed.length) throw new Error('Invalid legacy task')
+        ensureDay(state, logicalKey()).tasks = tasks
       }
     }
     if (oldSettings) {

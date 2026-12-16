@@ -39,3 +39,20 @@ it('keeps parked items past the former silent cutoff',()=>{
  for(let i=0;i<31;i++) actions.park('Entry '+i)
  expect(getState().parked).toContain('Entry 0')
 })
+
+it('keeps priorities capped after a drag into a full section',()=>{
+ const confirm=vi.fn(()=>true)
+ vi.stubGlobal('window',{confirm})
+ for (const p of ['high','high','low'] as const) actions.addTask(a,'Task',p,15)
+ const tasks=getState().days[a].tasks
+ actions.arrange(a,tasks.map(t=>({id:t.id,priority:'high'})))
+ expect(confirm).toHaveBeenCalled()
+ expect(getState().days[a].tasks.filter(t=>t.priority==='high')).toHaveLength(2)
+ expect(getState().days[a].tasks[2].priority).toBe('high')
+})
+it('keeps separate time slots and caps future High tasks',()=>{
+ const later=['9 AM','2 PM','4 PM'].map(when=>({date:b,task:{id:when,when,text:'Appointment',priority:'high' as const,minutes:30,done:false,source:'ai' as const,carried:0}}))
+ actions.setMission(a,a,{tasks:[],thought:'',later},false,false)
+ expect(getState().days[b].tasks).toHaveLength(3)
+ expect(getState().days[b].tasks.filter(t=>t.priority==='high')).toHaveLength(2)
+})

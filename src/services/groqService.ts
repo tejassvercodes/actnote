@@ -53,14 +53,14 @@ async function callAI<T extends AITask>(task: T, input: AIInputs[T]): Promise<an
   if (mode === 'local') throw new AIError('AI is off.', 'NO_AI')
 
   const { res, body } = await fetchWithTimeout(`${getProxyUrl()}/v1/${task}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Install-Id': getInstallId() },
-      body: JSON.stringify({ input }),
-    })
-    if (!res.ok) throw new AIError('AI unavailable.', safeCode(body?.error?.code ?? `HTTP_${res.status}`), res.status)
-    if (!body?.result) throw new AIError('Invalid response.', 'BAD_RESPONSE', res.status)
-    if (typeof body?.model === 'string') lastModel = body.model
-    return body.result
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Install-Id': getInstallId() },
+    body: JSON.stringify({ input }),
+  })
+  if (!res.ok) throw new AIError('AI unavailable.', safeCode(body?.error?.code ?? `HTTP_${res.status}`), res.status)
+  if (!body?.result) throw new AIError('Invalid response.', 'BAD_RESPONSE', res.status)
+  if (typeof body?.model === 'string') lastModel = body.model
+  return body.result
 }
 
 // ─── Coach ────────────────────────────────────────────────────────────────────
@@ -520,7 +520,7 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
       IP_LIMIT: 'Network request limit', TOO_LARGE: 'Dump too long for AI',
       BAD_PLAN: 'Incomplete AI response', BAD_JSON: 'Unreadable AI response',
     }
-    return { ...planLocally(thought, ctx, local), fallbackReason: reason[code] ?? `AI unavailable (${code})` }
+    return { ...planLocally(thought, ctx, local), fallbackReason: reason[code] ?? 'AI unavailable' }
   }
 }
 

@@ -202,7 +202,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
         setVoiceError(e.message)
         return
       }
-      toast(`Mic could not start (${e instanceof WhisperError ? e.code : 'START'}). Trying phone voice.`, 'warning')
+      toast('The microphone could not start. Trying phone speech recognition.', 'warning')
       startDevice()
       return
     }
