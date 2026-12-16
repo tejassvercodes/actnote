@@ -9,14 +9,14 @@ import { env } from '../config/env'
 import { getAIMode, getInstallId, getProxyUrl } from '../config/aiConfig'
 
 /** The longest clip. The server refuses anything much longer. */
-export const MAX_CLIP_MS = 120_000
+export const MAX_CLIP_MS = env.voice.maxMs
 /** When to warn that the clip is about to stop on its own. */
-export const WARN_CLIP_MS = 105_000
+export const WARN_CLIP_MS = env.voice.warnMs
 /** Shorter than this is a mis-tap; it is dropped without sending anything. */
-export const MIN_CLIP_MS = 1_000
+export const MIN_CLIP_MS = env.voice.minMs
 
 /** Speech at this rate is clear for Whisper and keeps a 2-minute clip under half a megabyte. */
-const BITS_PER_SECOND = 32_000
+const BITS_PER_SECOND = env.voice.bitsPerSecond
 
 export class WhisperError extends Error {
   constructor(

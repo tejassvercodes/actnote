@@ -1,3 +1,4 @@
+import { env } from '../config/env'
 import { report } from '../services/diagnostics'
 import { useEffect, useRef, useState } from 'react'
 import { actions, dataGeneration, getState, toast, type AppState, type DayRecord } from '../lib/store'
@@ -253,7 +254,7 @@ function CaptureView({ state, time, merge, onCancelMerge, onGenerate }: { state:
       } catch (e) {
         // A hiccup on the voice service: try the same recording once more, so nothing has to be said twice.
         if (!(e instanceof WhisperError) || !RETRY_CODES.has(e.code)) throw e
-        await new Promise((r) => setTimeout(r, 1200))
+        await new Promise((r) => setTimeout(r, env.voice.retryMs))
         if (!mounted.current) return
         text = await transcribe(c)
       }

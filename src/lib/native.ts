@@ -1,3 +1,4 @@
+import { env } from '../config/env'
 import { Capacitor } from '@capacitor/core'
 import { App as CapApp } from '@capacitor/app'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
@@ -96,11 +97,11 @@ export function buildSchedule(state: AppState): LocalNotificationSchema[] {
   const streak = computeStreak(state, today)
   const calToday = toKey(now())
   const push = (id: number, when: Date, title: string, body: string, screen: string) => {
-    if (when.getTime() <= Date.now() + 30000) return
+    if (when.getTime() <= Date.now() + env.reminders.minimumLeadMs) return
     out.push({ id, title, body, channelId: CHANNEL, schedule: { at: when, allowWhileIdle: true }, isExactNotification: false, extra: { screen } })
   }
 
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < env.reminders.days; i++) {
     const calKey = addDays(calToday, i)
     const day = state.days[calKey]
     const nextDay = state.days[addDays(calKey, 1)]
@@ -119,11 +120,11 @@ export function buildSchedule(state: AppState): LocalNotificationSchema[] {
 
     // Midday: a nudge while there is still time to finish.
     if (s.middayNudge && isSealed) {
-      push(300 + i, at(i, '13:30'), 'Last night’s message is still sealed', `You left yourself a note at ${saidAt} and haven’t opened it yet.`, 'today')
+      push(300 + i, at(i, env.reminders.midday), 'Last night’s message is still sealed', `You left yourself a note at ${saidAt} and haven’t opened it yet.`, 'today')
     } else if (s.middayNudge && one) {
-      push(300 + i, at(i, '13:30'), 'Your one thing is still open', 'Open ActNote when you’re ready to start.', 'today')
+      push(300 + i, at(i, env.reminders.midday), 'Your one thing is still open', 'Open ActNote when you’re ready to start.', 'today')
     } else if (s.middayNudge && open.length > 0) {
-      push(300 + i, at(i, '13:30'), 'Halfway through the day', `${open.length} task${open.length === 1 ? '' : 's'} still open. Starting one of them counts.`, 'today')
+      push(300 + i, at(i, env.reminders.midday), 'Halfway through the day', `${open.length} task${open.length === 1 ? '' : 's'} still open. Starting one of them counts.`, 'today')
     }
 
     // Night: skip tonight if tomorrow is already planned.
@@ -136,7 +137,7 @@ export function buildSchedule(state: AppState): LocalNotificationSchema[] {
   }
 
   // If a whole week goes by without opening the app, one last gentle call back.
-  if (s.reminderOn) push(500, at(10, s.reminderTime), '🌙 Your head’s been carrying a lot', 'It’s been a while. Two minutes tonight and tomorrow is already planned.', 'night')
+  if (s.reminderOn) push(500, at(env.reminders.returnDay, s.reminderTime), '🌙 Your head’s been carrying a lot', 'It’s been a while. Two minutes tonight and tomorrow is already planned.', 'night')
   return out
 }
 

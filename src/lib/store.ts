@@ -76,15 +76,16 @@ export interface Settings {
   morningTime: string
   middayNudge: boolean
   inputMode: 'Voice' | 'Text'
-  /** Whisper: clip sent to the AI server, better with names and Hinglish. Device: the phone's own recognizer, works offline. */
+  /** Whisper: clip sent to the AI server, for English transcription. Device uses the phone speech provider. */
   voiceEngine: 'whisper' | 'device'
   theme: 'system' | 'light' | 'dark'
   /** Off: nothing is sent to the AI; everything is planned on the phone. */
   aiEnabled: boolean
   /** What matters to this person, from the five questions. Unset until answered. */
   profile?: PriorityProfile
-  /** They chose "Later" on the questions, so don't ask again on launch. */
+  /** A skipped invitation may have a scheduled follow-up. */
   profileAsked?: boolean
+  quizAfter?: number
 }
 
 export interface AppState {
@@ -355,6 +356,7 @@ function sanitizeState(raw: any): AppState {
     settings: (() => {
       const s = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) }
       s.profile = sanitizeProfile(s.profile)
+      if (!Number.isFinite(s.quizAfter)) delete s.quizAfter
       s.profileAsked = Boolean(s.profileAsked)
       if (s.voiceEngine !== 'whisper' && s.voiceEngine !== 'device') s.voiceEngine = DEFAULT_SETTINGS.voiceEngine
       return s

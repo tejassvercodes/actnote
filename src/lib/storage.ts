@@ -1,3 +1,4 @@
+import { env } from '../config/env'
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 
@@ -52,7 +53,7 @@ async function drain(): Promise<boolean> {
     } catch {
       warn()
       clearTimeout(retry)
-      retry = setTimeout(() => void flushStorage(), 5000)
+      retry = setTimeout(() => void flushStorage(), env.storageRetryMs)
       return false
     }
   }

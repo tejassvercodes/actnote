@@ -1,3 +1,4 @@
+import { env } from './config/env'
 import { useEffect, useMemo, useState } from 'react'
 import { actions, rollover, useAppState } from './lib/store'
 import { computeInsights } from './lib/insights'
@@ -34,7 +35,9 @@ const TABS: { id: Screen; label: string; icon: string }[] = [
   { id: 'settings', label: 'Settings', icon: 'gear' },
 ]
 
-const MONTH_MS = 30 * 24 * 60 * 60 * 1000
+export function quizDue(settings: {profileAsked?:boolean, quizAfter?:number}, time:number) {
+  return settings.quizAfter ? time >= settings.quizAfter : !settings.profileAsked
+}
 
 export default function App() {
   const state = useAppState()
@@ -170,15 +173,15 @@ export default function App() {
         {!state.onboarded && <Onboarding state={state} />}
 
         {/* People who onboarded before the priority questions existed are asked once. */}
-        {state.onboarded && !showSeal && !state.settings.profile && !state.settings.profileAsked && (
+        {state.onboarded && !showSeal && !state.settings.profile && quizDue(state.settings,time.getTime()) && (
           <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
             <p className="mb-4 text-[14px] leading-relaxed text-dim">New: ActNote can rank your tasks by what matters to you. Four quick taps.</p>
-            <PriorityQuiz onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profileAsked: true })} skipLabel="Later" />
+            <PriorityQuiz onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profileAsked: true, quizAfter: Date.now() + env.quizSnoozeMs })} skipLabel="Ask in a week" />
           </div>
         )}
 
         {/* A fresh start each month: priorities change with exams, launches and festivals. */}
-        {state.onboarded && !showSeal && state.settings.profile && Date.now() - state.settings.profile.updatedAt > MONTH_MS && (
+        {state.onboarded && !showSeal && state.settings.profile && Date.now() - state.settings.profile.updatedAt > env.profileReviewMs && (
           <div data-theme="night" className="night-sky absolute inset-0 z-[80] flex flex-col px-7" style={{ paddingTop: 'calc(2.5rem + env(safe-area-inset-top, 0px))', paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))' }}>
             <p className="mb-4 text-[14px] leading-relaxed text-dim">A new month. Still focusing on {profileSummary(state.settings.profile)}? Change anything, or keep your answers.</p>
             <PriorityQuiz initial={state.settings.profile} onDone={(profile) => actions.updateSettings({ profile })} onSkip={() => actions.updateSettings({ profile: { ...state.settings.profile!, updatedAt: Date.now() } })} skipLabel="Keep them" />

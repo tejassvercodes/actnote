@@ -27,6 +27,14 @@ function number(name: string, min: number, max: number): number {
 export const env = {
   /** From package.json; the Android versionName is the same value. */
   appVersion: __APP_VERSION__,
+  reportEmail: 'actnote.ai@gmail.com',
+  providerPolicy: 'https://console.groq.com/docs/your-data',
+  voice: { maxMs:120_000, warnMs:105_000, minMs:1_000, bitsPerSecond:32_000, retryMs:1200 },
+  reminders: { midday:'13:30', days:7, returnDay:10, minimumLeadMs:30_000 },
+  profileReviewMs:30 * 86_400_000,
+  quizSnoozeMs:7 * 86_400_000,
+  storageRetryMs:5000,
+  startupTimeoutMs:15_000,
 
   /** Your own AI server (Cloudflare Worker). Release builds must set it. */
   aiUrl: text('VITE_AI_URL'),

@@ -1,3 +1,4 @@
+import { env } from './config/env'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import '@fontsource-variable/outfit'
@@ -10,7 +11,9 @@ import { flushStorage, restoreStorage } from './lib/storage'
 // so the first frame already shows the user's own tasks.
 document.addEventListener('visibilitychange', () => { void flushStorage() })
 window.addEventListener('pagehide', () => { void flushStorage() })
-restoreStorage()
+Promise.race([restoreStorage(), new Promise<never>((_, reject) =>
+  setTimeout(() => reject(new Error('Storage timeout')),env.startupTimeoutMs)
+)])
   .then(() => import('./App'))
   .then(({ default: App }) => {
     ReactDOM.createRoot(document.getElementById('root')!).render(
