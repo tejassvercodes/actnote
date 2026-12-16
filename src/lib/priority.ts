@@ -49,8 +49,6 @@ export interface Signals {
   pushed: number
   /** The area of life the task belongs to. */
   area?: LifeArea
-  /** The model's own guess, used only when the facts above are missing. */
-  guess?: Priority
 }
 
 /** The parts of the profile that change ranking. */
@@ -465,7 +463,6 @@ export function signalsFromText(text: string, pushed = 0): Signals {
 
 /** Reads the model's facts for one task, filling gaps from the words. */
 export function signalsFromModel(raw: any, text: string, dueIn: number | null, pushed: number): Signals {
-  const guess: Priority | undefined = ['high', 'medium', 'low'].includes(raw?.priority) ? raw.priority : undefined
   const fromText = signalsFromText(text, pushed)
   const stakes = ['high', 'medium', 'low'].includes(raw?.stakes) ? raw.stakes : fromText.stakes
   const datedCost = dueIn !== null && /\b(?:bill|assignment|thesis|essay|lab record|scholarship form)\b/i.test(text)
@@ -479,7 +476,6 @@ export function signalsFromModel(raw: any, text: string, dueIn: number | null, p
     optional: bool(raw?.optional, fromText.optional),
     pushed,
     area: LIFE_AREAS.includes(raw?.area) ? raw.area : fromText.area,
-    guess,
   }
 }
 

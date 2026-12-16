@@ -77,7 +77,6 @@ TASK FIELDS
   - stressed: true only if the user emphasised it: must, urgent, seriously, important, last date, capitals, "!!".
   - fixedTime: true only for a confirmed commitment at a set clock time (dentist at 11, class at 9). A "by 5 PM" deadline is not an appointment, and a tentative one ("maybe see the dentist") is optional, not fixed.
   - optional: true for ideas and "maybe", "if I have time", "should probably start someday". Family and social duties the person has committed to (a ceremony, visiting an elder, a wedding task) are not optional.
-  - priority: your own overall guess, "high" | "medium" | "low". The app uses it only if the facts above are missing.
 - minutes: a realistic single-sitting estimate, one of 5, 10, 15, 20, 30, 45, 60, 90, 120. Calls, messages and payments are 5–15. Errands 30–60. Study or deep work 45–90.
 - when: only a time cue the user actually gave, as a short label: a clock time ("5 PM"), a part of the day ("morning"), or a deadline ("due Fri"). Never "today", "tomorrow" or the plan day's name. If they gave none, "".
 - note: one practical tip that makes starting easier, specific to this task, 12 words at most. It must add something: never restate the task or its goal, and never invent times, links, apps, places or other facts. If you have nothing specific, "".
@@ -97,13 +96,12 @@ LET GO
 
 ALSO
 - "headline": 3 to 6 words that name this particular day from its day-0 tasks only ("Form first, then gym"), never a generic title and never something scheduled for another day. "" when there are no day-0 tasks.
-- "oneThing": the index in "tasks" of the single day-0 task with the highest stakes and nearest deadline. The app makes the final choice from the person's answers; yours only breaks a tie.
-- "quote": the user's exact words about that task, copied from the brain dump without correcting them (max 140 characters).
+- Report facts only. Never rank tasks or select a main task.
 
 LANGUAGE
 - Write plain English. Treat the dump as dictated notes. Punctuation can be missing or wrong.
 - Preserve names exactly, including unfamiliar spellings. Never substitute similar names. Separate distinct requests even without punctuation. Keep each time with its own action. Respect spoken corrections such as "Friday, actually Saturday".
-- JSON keys, "kind", weekday names and the values of stakes and priority stay in English.
+- JSON keys, "kind", weekday names and the values of stakes stay in English.
 
 STEP 3 — CHECK before you answer
 - Every inventory item is in "tasks" or "letGo", or is "known". Count them.
@@ -113,7 +111,7 @@ STEP 3 — CHECK before you answer
 - The language matches WRITE IN.
 
 Respond with JSON only:
-{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "area": string, "stakes": "high"|"medium"|"low", "dueDay": string, "others": boolean, "stressed": boolean, "fixedTime": boolean, "optional": boolean, "priority": "high"|"medium"|"low", "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "oneThing": number, "quote": string, "letGo": [string]}`
+{"inventory": [{"said": string, "kind": "task"|"event"|"idea"|"worry"|"known"}], "headline": string, "tasks": [{"text": string, "area": string, "stakes": "high"|"medium"|"low", "dueDay": string, "others": boolean, "stressed": boolean, "fixedTime": boolean, "optional": boolean, "minutes": number, "when": string, "note": string, "day": string, "dayOffset": number}], "letGo": [string]}`
 
 export function describeContext(thought: string, ctx: PlanContext): string {
   const lines = [
@@ -265,6 +263,9 @@ export function validPlan(data: any): boolean {
   if (!data.tasks.every((t: any) => typeof t?.text === 'string' && t.text.trim())) return false
   if (!data.letGo.every((line: unknown) => typeof line === 'string')) return false
   if (!Array.isArray(data.inventory)) return false
+  if (data.inventory.some((i:any) => !['task','event','idea','worry','known'].includes(i?.kind))) return false
+  const ids = data.tasks.map((t:any) => JSON.stringify([t.text.trim().toLowerCase().replace(/\s+/g,' '), t.day ?? '', t.when ?? '']))
+  if (new Set(ids).size !== ids.length) return false
   const actions = data.inventory.filter((i: any) => ['task','event','idea'].includes(i?.kind))
   return data.tasks.length >= actions.length && (data.tasks.length > 0 || data.letGo.length > 0 || data.inventory.some((i: any) => i?.kind === 'known'))
 }

@@ -212,6 +212,7 @@ function dueFrom(part: string, ctx?: PlanContext): number | null | undefined {
 
 export function planLocally(thought: string, ctx?: PlanContext, local: LocalRanking = {}): Mission {
   const parts = thought
+    .replace(/\b(?:on )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday),?\s+(?:actually|sorry|make that)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi,'on $2')
     // People dump in comma lists and "and"s: each piece is its own task.
     .split(/[\n;.!?,]+|\s+(?:and then|after that|and also|also|and(?!\s+\d+\b)|aur|phir|then)\s+/i)
     .map((s) => s.trim())
@@ -240,8 +241,10 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
     for (let i = 0; i < 3; i++) text = text.replace(FILLER, '')
     // The deadline is a fact, not part of the task's name: "pay the bill last date tomorrow" → "Pay the bill".
     text = text.replace(DEADLINE_TAIL, '').replace(/,\s*(?:her|his|their|our|the)\s+\w+\s+is\b.*$/i, '').replace(/,\s*(?:(?:it|it's|its|this|they|they're|he|she|he's|she's|which)\s+)?(?:is\s+|are\s+)?(?:has run out|expires?|waiting|in the morning|tonight|huge|urgent|important)\b.*$/i, '').trim()
-    if (text.length < 3 || known.has(text.toLowerCase())) continue
-    known.add(text.toLowerCase())
+    const offset = dayOffsetFrom(part, ctx)
+    const identity = (offset ? offset + ':' : '') + text.toLowerCase()
+    if (text.length < 3 || known.has(identity)) continue
+    known.add(identity)
     const stated = /\b(\d{1,3})[ -](?:min(?:ute)?s?|hours?|hrs?)\b/i.exec(text)
     const minutes = stated && !/\b(?:due|within|in)\s*$/i.test(text.slice(0, stated.index))
       ? parseDuration(Number(stated[1]) * (/h/i.test(stated[0]) ? 60 : 1))
@@ -258,7 +261,6 @@ export function planLocally(thought: string, ctx?: PlanContext, local: LocalRank
       signals.dueIn ??= dueFrom(previous, ctx) ?? null
     }
     const task: Task = { id: uid(), text: (text.charAt(0).toUpperCase() + text.slice(1)).slice(0, 140), priority: 'medium', minutes, done: false, source: 'ai', carried: 0, when: whenFrom(part), area: signals.area }
-    const offset = dayOffsetFrom(part, ctx)
     if (!offset && !task.when && ctx && signals.dueIn !== null && signals.dueIn > 0 && signals.dueIn < ctx.calendar.length) {
       task.when = `due ${weekdayOf(ctx, signals.dueIn)}`
     }
@@ -475,12 +477,7 @@ function readMission(parsed: any, thought: string, ctx: PlanContext, local: Loca
   const top = tasks.find((t) => t.id === plan.oneThingId)
   const guard = realityCheck(plan, ctx, local.profile)
 
-  // The morning quote must be the user's own words about the chosen task: the model's
-  // quote if its pick is the same task, otherwise the clause of the dump that names it.
-  const modelPick = mapped[Number(parsed?.oneThing)]?.task.id
-  const modelQuote = typeof parsed?.quote === 'string' ? parsed.quote.trim().replace(/^["“]|["”]$/g, '') : ''
-  const verbatim = modelQuote.length > 3 && thought.toLowerCase().includes(modelQuote.toLowerCase())
-  const quote = top ? (modelPick === top.id && verbatim ? modelQuote : quoteFor(top, thought)) : undefined
+  const quote = top ? quoteFor(top, thought) : undefined
 
   // A headline that names something not on the plan (an old task the model was shown) is dropped.
   const headline = cleanText(parsed?.headline, 60)
@@ -512,6 +509,8 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
     const data = await callAI('plan', { thought, ctx: requestContext })
     if (!validPlan(data)) throw new AIError('Incomplete plan.', 'BAD_PLAN', 200)
     const mission = readMission(data, thought, ctx, local)
+    const actions = data.inventory.filter((i:any) => ['task','event','idea'].includes(i.kind))
+    if (mission.tasks.length + mission.later.length < actions.length) throw new AIError('Incomplete plan.', 'INCOMPLETE', 200)
     if (!mission.tasks.length && !mission.later.length && !mission.letGo.length) {
       const offline = planLocally(thought, ctx, local)
       if (offline.tasks.length || offline.later.length) {
@@ -525,7 +524,7 @@ export async function generateMission(thought: string, ctx: PlanContext, local: 
     const code = e instanceof AIError ? safeCode(e.code) : 'UNKNOWN'
     report('plan', code, e instanceof AIError ? e.status : 0)
     const reason: Record<string,string> = {
-      NETWORK: 'Connection failed', TIMEOUT: 'AI timed out', RATE_LIMIT: 'AI busy',
+      INCOMPLETE: 'Some actions were missing', BAD_PLAN: 'Incomplete AI plan', NETWORK: 'Connection failed', TIMEOUT: 'AI timed out', RATE_LIMIT: 'AI busy',
       IP_LIMIT: 'Network request limit', TOO_LARGE: 'Dump too long for AI',
       BAD_PLAN: 'Incomplete AI response', BAD_JSON: 'Unreadable AI response',
     }
