@@ -1,0 +1,20 @@
+<resources>
+    <color name="panel_day_start">#FFF6DF</color>
+    <color name="panel_day_middle">#F9EAD9</color>
+    <color name="panel_day_end">#FFC6AF</color>
+    <color name="panel_day_title">#302336</color>
+    <color name="panel_day_count">#593E39</color>
+    <color name="panel_day_high">#1F8A54</color>
+    <color name="panel_day_rim">#AFFFFFFF</color>
+    <color name="panel_day_outline">#604E4145</color>
+    <color name="panel_day_tint">#45FFFFFF</color>
+    <color name="panel_start">#213454</color>
+    <color name="panel_middle">#192046</color>
+    <color name="panel_end">#463786</color>
+    <color name="panel_title">#F7F9FF</color>
+    <color name="panel_count">#F3F1FF</color>
+    <color name="panel_high">#4ADE80</color>
+    <color name="panel_rim">#90CCDFFF</color>
+    <color name="panel_outline">#60DCE6FF</color>
+    <color name="panel_tint">#10FFFFFF</color>
+</resources>

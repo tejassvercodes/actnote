@@ -1,5 +1,5 @@
 import { env } from '../config/env'
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { App as CapApp } from '@capacitor/app'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications'
@@ -59,14 +59,27 @@ export async function requestNotifications(): Promise<boolean> {
   }
 }
 
+interface PanelPlugin {
+  show(payload: import('./planPanel').PlanPanelPayload): Promise<void>
+  hide(): Promise<void>
+  stageNext(next: ReturnType<typeof import('./planPanel').nextPanel>): Promise<void>
+  addListener(event: 'openToday', handler: () => void): Promise<PluginListenerHandle>
+}
+
+export const planPanelPlugin = !import.meta.env.DEV && Capacitor.getPlatform() === 'android'
+  ? registerPlugin<PanelPlugin>('PlanPanel')
+  : null
+
 export function onNotificationTap(handler: (screen: string) => void): () => void {
   if (!isNative) return () => {}
+  const panelTap = planPanelPlugin?.addListener('openToday', () => handler('today'))
   const sub = LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
     const screen = event.notification.extra?.screen
     if (typeof screen === 'string') handler(screen)
   })
   return () => {
     sub.then((s) => s.remove()).catch(() => {})
+    panelTap?.then((s) => s.remove()).catch(() => {})
   }
 }
 

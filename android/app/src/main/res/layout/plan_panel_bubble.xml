@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panel_bubble"
+    style="@style/TextAppearance.Compat.Notification"
+    android:layout_width="22dp"
+    android:layout_height="22dp"
+    android:layout_marginEnd="5dp"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:textColor="@color/panel_title"
+    android:textSize="12sp" />

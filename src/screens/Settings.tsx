@@ -5,6 +5,7 @@ import { actions, toast, type AppState, type Settings } from '../lib/store'
 import { getAIMode } from '../config/aiConfig'
 import { env } from '../config/env'
 import { testConnection } from '../services/groqService'
+import { refreshPlanPanel } from '../lib/planPanel'
 import { isNative, notificationsAllowed, requestNotifications } from '../lib/native'
 import { formatTime } from '../lib/dates'
 import { Btn, Header, Icon, Segmented, Sheet, Toggle } from '../components/ui'
@@ -114,6 +115,7 @@ export default function SettingsScreen({ state }: { state: AppState }) {
     if (turningOn && isNative && !(await notificationsAllowed())) {
       const ok = await requestNotifications()
       setNotifOk(ok)
+      if (ok) refreshPlanPanel()
       if (!ok) toast('Notifications are blocked. Enable them in Android settings to get reminders.', 'warning')
     }
   }
@@ -203,11 +205,20 @@ export default function SettingsScreen({ state }: { state: AppState }) {
           <Row icon="clock" label="Midday nudge" sub="1:30 PM, only if tasks are still open">
             <Toggle label="Midday nudge" value={s.middayNudge} onChange={(v) => setReminder({ middayNudge: v }, v)} />
           </Row>
+          {isNative && (
+            <Row icon="bell" label="Keep today's plan in the notification panel" sub="Read only. Tap to open Today. Sealed plans stay private.">
+              <Toggle label="Keep today's plan in the notification panel" value={s.planPanel} onChange={(planPanel) => set({ planPanel })} />
+            </Row>
+          )}
           {!isNative && <p className="py-3 text-[12px] leading-relaxed text-dim">Reminders are delivered by the Android app. They aren’t available in the browser preview.</p>}
           {isNative && notifOk === false && (
             <div className="flex items-center justify-between gap-3 py-3">
               <p className="text-[12px] leading-snug text-bad">Notifications are off for ActNote, so reminders can’t be shown.</p>
-              <Btn size="sm" onClick={async () => setNotifOk(await requestNotifications())}>
+              <Btn size="sm" onClick={async () => {
+                const allowed = await requestNotifications()
+                setNotifOk(allowed)
+                if (allowed) refreshPlanPanel()
+              }}>
                 Allow
               </Btn>
             </div>

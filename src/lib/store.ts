@@ -75,6 +75,7 @@ export interface Settings {
   morningOn: boolean
   morningTime: string
   middayNudge: boolean
+  planPanel: boolean
   inputMode: 'Voice' | 'Text'
   /** Whisper: clip sent to the AI server, for English transcription. Device uses the phone speech provider. */
   voiceEngine: 'whisper' | 'device'
@@ -112,6 +113,7 @@ export const DEFAULT_SETTINGS: Settings = {
   morningOn: true,
   morningTime: '07:30',
   middayNudge: true,
+  planPanel: true,
   inputMode: 'Voice',
   voiceEngine: 'whisper',
   theme: 'system',
@@ -369,6 +371,7 @@ function sanitizeState(raw: any): AppState {
     onboarded: Boolean(raw.onboarded),
     settings: (() => {
       const s = { ...DEFAULT_SETTINGS, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) }
+      if (typeof s.planPanel !== 'boolean') s.planPanel = DEFAULT_SETTINGS.planPanel
       s.profile = sanitizeProfile(s.profile)
       if (!Number.isFinite(s.quizAfter)) delete s.quizAfter
       s.profileAsked = Boolean(s.profileAsked)

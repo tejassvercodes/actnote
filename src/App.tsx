@@ -4,7 +4,8 @@ import { actions, rollover, useAppState } from './lib/store'
 import { computeInsights } from './lib/insights'
 import { addDays, isCaptureOpen, logicalKey, now } from './lib/dates'
 import { useClock } from './lib/useClock'
-import { onBackButton, onNotificationTap, syncNotifications } from './lib/native'
+import { refreshPlanPanel, syncPlanPanel } from './lib/planPanel'
+import { onAppResume, onBackButton, onNotificationTap, syncNotifications } from './lib/native'
 import { Icon, Toasts, closeTopOverlay } from './components/ui'
 import { Onboarding, SealedMessage } from './components/Overlays'
 import { PriorityQuiz } from './components/PriorityQuiz'
@@ -79,7 +80,13 @@ export default function App() {
     document.body.style.background = color
   }, [theme])
 
-  useEffect(() => onNotificationTap(s => { setTomorrowView(false); setScreen(s === 'night' ? 'night' : 'today') }), [])
+  useEffect(() => {
+    syncPlanPanel(state)
+  }, [state.days[today], state.days[addDays(today, 1)], today, state.onboarded, state.settings.planPanel])
+
+  useEffect(() => onAppResume(refreshPlanPanel), [])
+
+  useEffect(() => onNotificationTap(s => { setAddOpen(false); setTomorrowView(false); setScreen(s === 'night' ? 'night' : 'today') }), [])
 
   useEffect(
     () =>

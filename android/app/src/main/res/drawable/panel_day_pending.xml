@@ -1,0 +1,14 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/panel_day_tint" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <gradient android:angle="270" android:startColor="#AAFFFFFF"
+                android:centerY="0.35" android:centerColor="#00FFFFFF" android:endColor="#38FFFFFF" />
+            <stroke android:width="1dp" android:color="@color/panel_day_rim" />
+        </shape>
+    </item>
+</layer-list>

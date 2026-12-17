@@ -30,6 +30,7 @@ export const env = {
   reportEmail: 'actnote.ai@gmail.com',
   providerPolicy: 'https://console.groq.com/docs/your-data',
   voice: { maxMs:120_000, warnMs:105_000, minMs:1_000, bitsPerSecond:32_000, retryMs:1200 },
+  planPanel: { bubbleLimit: 6, debounceMs: 250 },
   reminders: { midday:'13:30', days:7, returnDay:10, minimumLeadMs:30_000 },
   profileReviewMs:30 * 86_400_000,
   quizSnoozeMs:7 * 86_400_000,
